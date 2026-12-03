@@ -12,7 +12,7 @@
 * **Hooks (1 組原生 Rust 二進位中樞)**：
   * `SessionStart` (`--session-start`)：於對話開局以官方 `systemMessage` 格式單次喚醒 `[Project Memory]`，避免長對話跨越 64KB 視窗重複刷屏。
   * `PreInvocation`：反向解析 Transcript，以 `systemMessage` 注入 `[Context Posture]` 與 `[Target Invariant]`（並僅於新會話首輪 `initialNumSteps <= 2 && invocationNum <= 1` 保留舊配置回退）。
-  * `PreToolUse` (`edit_file`)：CRLF 實體正規化、行號前綴過濾、空行容錯與 `overwrite` 參數修復。
+  * `PreToolUse` (`edit_file`)：CRLF 實體正規化、行號前綴過濾、空行容錯與 `overwrite` 參數修復（同時支援單區塊 `Target`/`Replacement` 與 `1.5.22+` 多區塊 `Edits` 陣列）。
 
 ---
 
@@ -43,7 +43,7 @@
      - **CRLF 物理正規化**：將目標檔案統一把關為乾淨換行。
      - **行號前綴自動剝除**：自動清除模型意外複製的 `12: ` 檢視行號。
      - **空白行容錯比對**：消除空行差異導致的比對失敗。
-     - **參數重寫覆蓋（`overwrite`）**：直接在工具調用前修正 Target 與 Replacement，拯救潛在失敗。
+     - **參數重寫覆蓋（`overwrite`）**：直接在工具調用前修正單區塊 `Target`/`Replacement` 或 `1.5.22+` 多區塊 `Edits` 陣列，拯救潛在失敗。
 
 ---
 

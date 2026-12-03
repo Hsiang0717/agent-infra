@@ -210,6 +210,51 @@ pub(crate) fn sanitize_replacement_if_dirty(raw_replacement: &str) -> Option<Str
     }
 }
 
+pub(crate) fn sanitize_edits_array(
+    edits: &[serde_json::Value],
+    file_content: &str,
+) -> Option<Vec<serde_json::Value>> {
+    let mut modified_any = false;
+    let mut updated = Vec::with_capacity(edits.len());
+
+    for item in edits {
+        let mut cloned = item.clone();
+        if let Some(obj) = cloned.as_object_mut() {
+            let cleaned_target_opt = obj
+                .get("Target")
+                .and_then(|v| v.as_str())
+                .and_then(|target| sanitize_edit_target(target, file_content));
+
+            if let Some(cleaned_target) = cleaned_target_opt {
+                obj.insert(
+                    "Target".to_string(),
+                    serde_json::Value::String(cleaned_target),
+                );
+                modified_any = true;
+
+                let cleaned_rep_opt = obj
+                    .get("Replacement")
+                    .and_then(|v| v.as_str())
+                    .and_then(sanitize_replacement_if_dirty);
+
+                if let Some(cleaned_rep) = cleaned_rep_opt {
+                    obj.insert(
+                        "Replacement".to_string(),
+                        serde_json::Value::String(cleaned_rep),
+                    );
+                }
+            }
+        }
+        updated.push(cloned);
+    }
+
+    if modified_any {
+        Some(updated)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
     if let Some(f) = explicit_file {
         normalize_file_crlf_if_needed(Path::new(f));
@@ -245,26 +290,42 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
                     normalize_file_crlf_if_needed(&full_path);
 
                     if let Ok(content) = std::fs::read_to_string(&full_path) {
-                        let target_opt = args.get("Target").and_then(|v| v.as_str());
-                        let replacement_opt = args.get("Replacement").and_then(|v| v.as_str());
-
-                        if let Some(target) = target_opt {
-                            if let Some(cleaned_target) = sanitize_edit_target(target, &content) {
+                        if let Some(edits) = args.get("Edits").and_then(|v| v.as_array()) {
+                            if let Some(cleaned_edits) = sanitize_edits_array(edits, &content) {
                                 let mut overwrite = serde_json::Map::new();
-                                overwrite.insert("Target".to_string(), serde_json::Value::String(cleaned_target));
-
-                                if let Some(replacement) = replacement_opt {
-                                    if let Some(cleaned_rep) = sanitize_replacement_if_dirty(replacement) {
-                                        overwrite.insert("Replacement".to_string(), serde_json::Value::String(cleaned_rep));
-                                    }
-                                }
-
+                                overwrite.insert(
+                                    "Edits".to_string(),
+                                    serde_json::Value::Array(cleaned_edits),
+                                );
                                 let resp = serde_json::json!({
                                     "decision": "allow",
                                     "overwrite": overwrite
                                 });
                                 println!("{}", resp);
                                 return;
+                            }
+                        } else {
+                            let target_opt = args.get("Target").and_then(|v| v.as_str());
+                            let replacement_opt = args.get("Replacement").and_then(|v| v.as_str());
+
+                            if let Some(target) = target_opt {
+                                if let Some(cleaned_target) = sanitize_edit_target(target, &content) {
+                                    let mut overwrite = serde_json::Map::new();
+                                    overwrite.insert("Target".to_string(), serde_json::Value::String(cleaned_target));
+
+                                    if let Some(replacement) = replacement_opt {
+                                        if let Some(cleaned_rep) = sanitize_replacement_if_dirty(replacement) {
+                                            overwrite.insert("Replacement".to_string(), serde_json::Value::String(cleaned_rep));
+                                        }
+                                    }
+
+                                    let resp = serde_json::json!({
+                                        "decision": "allow",
+                                        "overwrite": overwrite
+                                    });
+                                    println!("{}", resp);
+                                    return;
+                                }
                             }
                         }
                     }

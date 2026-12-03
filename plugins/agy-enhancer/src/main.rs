@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 struct HookInput {
     #[serde(rename = "conversationId")]
     conversation_id: Option<String>,
+    #[serde(rename = "rootConversationId")]
+    root_conversation_id: Option<String>,
     #[serde(rename = "transcriptPath")]
     transcript_path: Option<String>,
     #[serde(rename = "modelName")]
@@ -122,7 +124,7 @@ fn main() {
                 return;
             }
             "--help" | "-h" => {
-                println!("agy-enhancer v0.3.0 (Agent-Native Runtime Enhancer Core)");
+                println!("agy-enhancer v0.3.1 (Agent-Native Runtime Enhancer Core)");
                 println!("Usage:");
                 println!("  agy-enhancer                   Run as PreInvocation hook (reads stdin)");
                 println!("  agy-enhancer --session-start   Run as SessionStart hook (reads stdin, emits memory radar once)");
@@ -135,7 +137,7 @@ fn main() {
                 return;
             }
             "--version" | "-v" => {
-                println!("agy-enhancer 0.3.0");
+                println!("agy-enhancer 0.3.1");
                 return;
             }
             "--config" => {
@@ -526,6 +528,74 @@ mod tests {
         assert_eq!(
             aligned,
             Some("import json\r\n\r\nfrom fastapi import APIRouter".to_string())
+        );
+    }
+
+    #[test]
+    fn test_sanitize_edits_array_mixed_clean_and_dirty() {
+        let file_content = "import json\n\nfrom fastapi import APIRouter\n\nfn compute() {\n    let a = 10;\n    let b = 20;\n    a + b\n}\n\nfn footer() -> &'static str {\n    \"ok\"\n}\n";
+        let edits = vec![
+            // Clean verbatim hunk must remain untouched
+            serde_json::json!({
+                "Target": "fn footer() -> &'static str {\n    \"ok\"\n}",
+                "Replacement": "fn footer() -> &'static str {\n    \"done\"\n}"
+            }),
+            // Dirty read_file line-number prefixes in both Target and Replacement
+            serde_json::json!({
+                "Target": "6:     let a = 10;\n7:     let b = 20;",
+                "Replacement": "6:     let a = 100;\n7:     let b = 200;"
+            }),
+            // Missing blank line in Target
+            serde_json::json!({
+                "Target": "import json\nfrom fastapi import APIRouter",
+                "Replacement": "import json\nimport os\n\nfrom fastapi import APIRouter"
+            }),
+        ];
+
+        let sanitized = sanitize_edits_array(&edits, file_content)
+            .expect("Should sanitize dirty hunks in Edits array");
+        assert_eq!(sanitized.len(), 3);
+        assert_eq!(sanitized[0], edits[0]);
+        assert_eq!(
+            sanitized[1]["Target"],
+            serde_json::Value::String("    let a = 10;\n    let b = 20;".to_string())
+        );
+        assert_eq!(
+            sanitized[1]["Replacement"],
+            serde_json::Value::String("    let a = 100;\n    let b = 200;".to_string())
+        );
+        assert_eq!(
+            sanitized[2]["Target"],
+            serde_json::Value::String("import json\n\nfrom fastapi import APIRouter".to_string())
+        );
+    }
+
+    #[test]
+    fn test_sanitize_edits_array_all_clean_returns_none() {
+        let file_content = "let x = 1;\nlet y = 2;\n";
+        let edits = vec![
+            serde_json::json!({"Target": "let x = 1;", "Replacement": "let x = 10;"}),
+            serde_json::json!({"Target": "let y = 2;", "Replacement": ""}),
+        ];
+        assert_eq!(sanitize_edits_array(&edits, file_content), None);
+    }
+
+    #[test]
+    fn test_sanitize_edits_array_trailing_ws_with_empty_replacement() {
+        let file_content = "fn demo() {\n    let x = 42;   \n    return x;\n}\n";
+        let edits = vec![serde_json::json!({
+            "Target": "    let x = 42;\n    return x;",
+            "Replacement": ""
+        })];
+        let sanitized = sanitize_edits_array(&edits, file_content)
+            .expect("Should align trailing whitespace in Edits hunk");
+        assert_eq!(
+            sanitized[0]["Target"],
+            serde_json::Value::String("    let x = 42;   \n    return x;".to_string())
+        );
+        assert_eq!(
+            sanitized[0]["Replacement"],
+            serde_json::Value::String(String::new())
         );
     }
 
