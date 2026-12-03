@@ -88,6 +88,13 @@ Antigravity (AGY) 是定位於 **Staff Software Engineer（資深主任軟體工
   2. **交界契約精準對齊**：僅針對 AAEP 與 CLI 新機制的交界處立約——`plan` 模式零寫入邊界、2-Strike 納入 `auto` 終端沙盒與 `/goal` 阻塞舉證、Web UI（`/browser`）vs. 桌面 GUI（`visual-flow`）多模態分工，以及專案短陷阱（`.agents/memory/pitfalls.md`）vs. 跨會話正式規範（`/learn`）分工。
   3. **Runtime Hook 現代化**：`agy-enhancer` 全面遷移至官方 `systemMessage` 合約（相容新舊 Transcript 去重）、將 `[Project Memory]` 移至 `SessionStart` Hook（搭配 `invocation_num <= 1` 舊配置回退，根除 64KB 重複刷屏），並以頂層共用預設訊息搭配精簡的 `orchestrator` / `neon` / `carbon` / `hydrogen` / `claude` 五組 `model_profiles`。
 
+### 10. 「agy cli v1.5.17–1.5.22 原子多區塊編輯與減法校準」(CLI v1.5.22 Tool Alignment)
+- **歷史教訓**：`agy cli` 升版至 `v1.5.22` 後，原生 `edit_file` 新增同檔原子多區塊參數 `Edits: [{Target, Replacement}, ...]`（全體 `Target` 皆對齊呼叫前檔案狀態，任一失敗零寫入）；`v1.5.17` 為 `run_command` 引入 `NotificationTimeoutSeconds`；`v1.5.21` 支援 `PostToolUse` `overwriteResult` / `additional_context`；`v1.5.22` 亦補齊 Windows PowerShell 5.1（無 `pwsh`）指引與 Hook `rootConversationId` 欄位。經實證校對發現兩項真實落差：(1) `agy-enhancer` `sanitizer.rs` 僅檢查頂層 `Target`/`Replacement`，導致新版 `Edits` 呼叫完全繞過行號剝除與空行/尾隨空白自愈；(2) AAEP Phase 3 原文僅稱「同輪原子派發」，未區分同檔 `Edits` 批次與跨檔平行呼叫。
+- **演進決策**：
+  1. **Phase 3 精準校準**：於 `Atomic Contract Sync` 明確區分「同檔非重疊修改收斂為單一 `edit_file (Edits)` 呼叫（對齊修改前狀態、相鄰修改合併）」與「跨檔修改同輪平行派發」，並同步在 `CLI_TOOLCHAIN.md` 補上 PowerShell 5.1 退回指引。
+  2. **執行期自愈補齊**：升級 `agy-enhancer` (`v0.3.1`) `sanitizer.rs` 支援逐一檢查並修復 `Edits` 陣列（保留已匹配的乾淨區塊、僅重寫被修復的區塊，全數乾淨則不輸出 `overwrite`），並於 `HookInput` 納入 `rootConversationId`。
+  3. **減法邊界克制**：不重複抄寫工具宣告已明述的 `run_command.NotificationTimeoutSeconds` 與 `update_steps`；且刻意維持 `[Target Invariant]` 留駐 `PreInvocation` 而非遷往 `PostToolUse`，以確保同輪平行讀取多檔時仍合併為單一精簡系統提示，避免多次注入刷屏。
+
 ---
 
 ## 🧩 三、四大階段生命週期與邊界決策 (The 4-Phase Lifecycle)
