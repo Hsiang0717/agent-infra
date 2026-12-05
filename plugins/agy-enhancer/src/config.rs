@@ -90,6 +90,97 @@ pub fn default_task_watchdog_message() -> String {
     "[Task Watchdog] {trigger}{tasks}. Before going idle: if follow-up monitoring is needed, call `schedule` (with DurationSeconds and TimerCondition) or verify via `manage_task`; if this task is an intentional daemon or needs no further tracking, confirm and finish.".to_string()
 }
 
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct VerifyRadarConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_verify_taskfile_template")]
+    pub taskfile_template: String,
+    #[serde(default = "default_verify_fallback_template")]
+    pub fallback_template: String,
+}
+
+impl Default for VerifyRadarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            taskfile_template: default_verify_taskfile_template(),
+            fallback_template: default_verify_fallback_template(),
+        }
+    }
+}
+
+fn default_verify_taskfile_template() -> String {
+    "[Verify Harness: Taskfile.yml ({tasks}); run fast checks during edits and full checks before closure]".to_string()
+}
+
+fn default_verify_fallback_template() -> String {
+    "[Verify Harness: {stack} project (no Taskfile.yml); wrap checks with verifyj or invoke verify-harness skill to standardize]".to_string()
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct AntiBypassConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub block_no_verify: bool,
+    #[serde(default = "default_true")]
+    pub block_skip_ci: bool,
+}
+
+impl Default for AntiBypassConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            block_no_verify: true,
+            block_skip_ci: true,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct AntiRewardHackingConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// `"advisory"` (default soft warning at PreInvocation) or `"strict"` (hard deny at PreToolUse).
+    #[serde(default = "default_advisory_mode")]
+    pub mode: String,
+}
+
+impl Default for AntiRewardHackingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: default_advisory_mode(),
+        }
+    }
+}
+
+fn default_advisory_mode() -> String {
+    "advisory".to_string()
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct VerifyClosureConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_verify_closure_message")]
+    pub message: String,
+}
+
+impl Default for VerifyClosureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            message: default_verify_closure_message(),
+        }
+    }
+}
+
+pub fn default_verify_closure_message() -> String {
+    "[Verification Gate] Source files were modified ({files}) with no verification command run after the last edit. Run `{hint}` before finishing, or explain concisely why verification is not applicable.".to_string()
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
 pub struct PartialThresholdConfig {
     #[serde(default)]
@@ -136,6 +227,14 @@ pub struct MonitorConfig {
     #[serde(default)]
     pub task_watchdog: TaskWatchdogConfig,
     #[serde(default)]
+    pub verify_radar: VerifyRadarConfig,
+    #[serde(default)]
+    pub anti_bypass: AntiBypassConfig,
+    #[serde(default)]
+    pub anti_reward_hacking: AntiRewardHackingConfig,
+    #[serde(default)]
+    pub verify_closure: VerifyClosureConfig,
+    #[serde(default)]
     pub model_profiles: Vec<ModelProfileConfig>,
 }
 
@@ -148,6 +247,10 @@ impl Default for MonitorConfig {
             memory_radar: MemoryRadarConfig::default(),
             slice_invariants: SliceInvariantsConfig::default(),
             task_watchdog: TaskWatchdogConfig::default(),
+            verify_radar: VerifyRadarConfig::default(),
+            anti_bypass: AntiBypassConfig::default(),
+            anti_reward_hacking: AntiRewardHackingConfig::default(),
+            verify_closure: VerifyClosureConfig::default(),
             model_profiles: Vec::new(),
         }
     }

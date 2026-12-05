@@ -18,7 +18,8 @@ description: "Enforce Windows pwsh environment, agent-native CLI tools (rg, fd, 
   - **Topology & Large Files:**
     - `lsj [path]`: Compact directory JSON (`[{"n":"file.ts","t":"f","b":1024}]`). Guaranteed Array.
     - `topj [count] [path]`: Large file radar (`[{"kb":120.5,"p":"bundle.js"}]`), auto-excludes `.git`/`node_modules`/.venv.
-  - **Runtime & Diagnostics:**
+  - **Runtime, Verification & Diagnostics:**
+    - `verifyj <label> <cmd...>`: Context-efficient verification wrapper (1-line JSON on success; stripped, truncated error excerpt + full log path on failure, preserving `$LASTEXITCODE`). Prefer `task verify:fast|scope|full|smoke` when `Taskfile.yml` exists.
     - `pingj [url]`: Silent local HTTP server probe (`{"ok":true,"code":200}`). Prevents catastrophic HTML dumps on dev-server checks.
     - `portj <port>`: Port status and owning process name/PID in compact JSON.
     - `psj [name] [top]`: Memory-ranked process probe in compact JSON.
@@ -26,7 +27,7 @@ description: "Enforce Windows pwsh environment, agent-native CLI tools (rg, fd, 
     - `start-gui <path> [args] [workdir]`: Launch interactive GUI applications (native Win32/Qt/Slint or web/Python/Electron) into active user desktop (`WinSta0\Default`), bypassing Windows background session isolation.
 
 - **Autonomous Helper Bootstrap Protocol (Active Self-Healing Installation):**
-  - When calling an agent-native helper (`lsj`, `topj`, `outline`, `pingj`, `portj`, `killp`) results in `CommandNotFoundException` or indicates the helper is missing in the current session:
+  - When calling an agent-native helper (`lsj`, `topj`, `outline`, `verifyj`, `pingj`, `portj`, `killp`) results in `CommandNotFoundException` or indicates the helper is missing in the current session:
     - **NEVER degrade to noisy, token-bloating shell commands** (`Get-ChildItem`, `dir`, `tree`).
     - **Immediately execute autonomous self-installation via `run_command`**:
       ```powershell

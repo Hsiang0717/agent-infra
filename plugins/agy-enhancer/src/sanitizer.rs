@@ -49,21 +49,12 @@ pub(crate) fn strip_line_prefix_from_line(line: &str) -> Option<&str> {
         return None;
     }
     let rest = &after_l[digit_count..];
-    if rest.starts_with(": ") {
-        Some(&rest[2..])
-    } else if rest.starts_with(':') {
-        Some(&rest[1..])
-    } else if rest.starts_with(" | ") {
-        Some(&rest[3..])
-    } else if rest.starts_with("| ") {
-        Some(&rest[2..])
-    } else if rest.starts_with("│ ") {
-        Some(&rest["│ ".len()..])
-    } else if rest.starts_with(" │ ") {
-        Some(&rest[" │ ".len()..])
-    } else {
-        None
-    }
+    rest.strip_prefix(": ")
+        .or_else(|| rest.strip_prefix(':'))
+        .or_else(|| rest.strip_prefix(" | "))
+        .or_else(|| rest.strip_prefix("| "))
+        .or_else(|| rest.strip_prefix("│ "))
+        .or_else(|| rest.strip_prefix(" │ "))
 }
 
 pub(crate) fn strip_line_number_prefixes(text: &str) -> (String, bool) {
@@ -122,8 +113,7 @@ pub(crate) fn find_unique_blank_line_tolerant_match(candidate_target: &str, file
         let mut meaningful_idx = 1;
         let mut end_idx = start_idx;
         if n_meaningful > 1 {
-            for curr_idx in (start_idx + 1)..file_lines.len() {
-                let line = file_lines[curr_idx];
+            for (curr_idx, &line) in file_lines.iter().enumerate().skip(start_idx + 1) {
                 if line.trim().is_empty() {
                     continue;
                 }
@@ -270,9 +260,42 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
                 .get("workspacePaths")
                 .and_then(|v| v.as_array())
                 .and_then(|arr| arr.first())
-                .and_then(|v| v.as_str());
+                .and_then(|v| v.as_str())
+                .or_else(|| val.get("cwd").and_then(|v| v.as_str()));
+
+            let tool_name = val
+                .get("toolCall")
+                .and_then(|tc| tc.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("edit_file");
 
             if let Some(args) = val.get("toolCall").and_then(|tc| tc.get("args")) {
+                // Optional strict-mode anti-reward-hacking gate (default mode is advisory at PreInvocation)
+                if let Some(args_obj) = args.as_object() {
+                    let (cfg, _) = crate::config::load_config(workspace_root.map(Path::new));
+                    if cfg.anti_reward_hacking.enabled
+                        && cfg.anti_reward_hacking.mode.eq_ignore_ascii_case("strict")
+                    {
+                        if let Some(finding) = crate::verification::inspect_write_tool_args(
+                            tool_name,
+                            args_obj,
+                            &cfg.anti_reward_hacking,
+                        ) {
+                            let resp = serde_json::json!({
+                                "decision": "deny",
+                                "reason": crate::verification::format_reward_hack_warning(&finding)
+                            });
+                            println!("{}", resp);
+                            return;
+                        }
+                    }
+                }
+
+                if tool_name != "edit_file" {
+                    println!("{{\"decision\":\"allow\"}}");
+                    return;
+                }
+
                 let path_opt = args
                     .get("Path")
                     .or_else(|| args.get("TargetFile"))
