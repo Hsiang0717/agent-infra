@@ -47,6 +47,7 @@ if ($Global) {
     $globalBinDir = Join-Path $globalPluginDir 'bin'
     $globalBinExe = Join-Path $globalBinDir 'agy-enhancer.exe'
     $globalRulesDir = Join-Path $globalPluginDir 'rules'
+    $globalSkillsDir = Join-Path $globalPluginDir 'skills'
 
     if ($PSCmdlet.ShouldProcess($globalPluginDir, 'Install plugin globally')) {
         if (-not (Test-Path -LiteralPath $globalBinDir)) {
@@ -65,6 +66,15 @@ if ($Global) {
             Write-Host "[Global] Synchronized rules (AAEP, CLI_TOOLCHAIN) to: $globalRulesDir" -ForegroundColor Cyan
         }
 
+        $skillsSrc = Join-Path $pluginRoot 'skills'
+        if (Test-Path -LiteralPath $skillsSrc) {
+            if (-not (Test-Path -LiteralPath $globalSkillsDir)) {
+                New-Item -ItemType Directory -Path $globalSkillsDir -Force | Out-Null
+            }
+            Copy-Item -Path (Join-Path $skillsSrc '*') -Destination $globalSkillsDir -Recurse -Force
+            Write-Host "[Global] Synchronized skills (verify-harness) to: $globalSkillsDir" -ForegroundColor Cyan
+        }
+
         $srcConfig = Join-Path $pluginRoot 'config.json'
         $globalConfig = Join-Path $globalPluginDir 'config.json'
         if (-not (Test-Path -LiteralPath $globalConfig)) {
@@ -74,6 +84,21 @@ if ($Global) {
             try {
                 $srcObj = Get-Content -LiteralPath $srcConfig -Raw -Encoding UTF8 | ConvertFrom-Json
                 $dstObj = Get-Content -LiteralPath $globalConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+                $configChanged = $false
+
+                # Merge newly introduced top-level config sections without overwriting existing user overrides
+                $addedSections = @()
+                foreach ($prop in $srcObj.PSObject.Properties) {
+                    if ($prop.Name -eq 'model_profiles') { continue }
+                    if ($null -eq $dstObj.PSObject.Properties[$prop.Name]) {
+                        $dstObj | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value -Force
+                        $addedSections += $prop.Name
+                        $configChanged = $true
+                    }
+                }
+                if ($addedSections.Count -gt 0) {
+                    Write-Host "[Global] Added new config sections ($($addedSections -join ', ')) into existing config: $globalConfig" -ForegroundColor Cyan
+                }
                 $srcProfiles = @()
                 if ($null -ne $srcObj.PSObject.Properties['model_profiles'] -and $null -ne $srcObj.model_profiles) {
                     $srcProfiles = @($srcObj.model_profiles)
@@ -111,9 +136,12 @@ if ($Global) {
                     }
                     if ($added.Count -gt 0) {
                         $dstObj | Add-Member -NotePropertyName 'model_profiles' -NotePropertyValue $mergedProfiles -Force
-                        $dstObj | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $globalConfig -Encoding UTF8
+                        $configChanged = $true
                         Write-Host "[Global] Merged new model_profiles ($($added -join ', ')) into existing config: $globalConfig" -ForegroundColor Cyan
                     }
+                }
+                if ($configChanged) {
+                    $dstObj | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $globalConfig -Encoding UTF8
                 }
             }
             catch {

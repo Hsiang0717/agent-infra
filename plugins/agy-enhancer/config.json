@@ -23,6 +23,24 @@
     "enabled": true,
     "message": "[Task Watchdog] {trigger}{tasks}. Before going idle: if follow-up monitoring is needed, call `schedule` (with DurationSeconds and TimerCondition) or verify via `manage_task`; if this task is an intentional daemon or needs no further tracking, confirm and finish."
   },
+  "verify_radar": {
+    "enabled": true,
+    "taskfile_template": "[Verify Harness: Taskfile.yml ({tasks}); run fast checks during edits and full checks before closure]",
+    "fallback_template": "[Verify Harness: {stack} project (no Taskfile.yml); wrap checks with verifyj or invoke verify-harness skill to standardize]"
+  },
+  "anti_bypass": {
+    "enabled": true,
+    "block_no_verify": true,
+    "block_skip_ci": true
+  },
+  "anti_reward_hacking": {
+    "enabled": true,
+    "mode": "advisory"
+  },
+  "verify_closure": {
+    "enabled": true,
+    "message": "[Verification Gate] Source files were modified ({files}) with no verification command run after the last edit. Run `{hint}` before finishing, or explain concisely why verification is not applicable."
+  },
   "model_profiles": [
     {
       "match_pattern": "orchestrator",

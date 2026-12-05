@@ -2,12 +2,14 @@ mod config;
 mod invariants;
 mod posture;
 mod sanitizer;
+mod verification;
 mod watchdog;
 
 pub use config::*;
 pub use invariants::*;
 pub use posture::*;
 pub use sanitizer::*;
+pub use verification::*;
 pub use watchdog::*;
 
 use serde::{Deserialize, Serialize};
@@ -96,17 +98,66 @@ fn handle_session_start(input: &HookInput) {
     let ws_root = resolve_workspace_root(input);
     let (base_cfg, _) = load_config(ws_root);
     let cfg = base_cfg.resolve_for_model(input.model_name.as_deref());
+    let mut parts = Vec::new();
 
     if cfg.memory_radar.enabled {
         if let Some(mem_hint) = probe_project_memory_with_config(ws_root, &cfg.memory_radar) {
             if !mem_hint.trim().is_empty() {
-                emit_hook_message(mem_hint);
-                return;
+                parts.push(mem_hint);
             }
         }
     }
 
-    emit_empty_response();
+    if cfg.verify_radar.enabled {
+        if let Some(verify_hint) = probe_verify_harness(ws_root, &cfg.verify_radar) {
+            if !verify_hint.trim().is_empty() {
+                parts.push(verify_hint);
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        emit_empty_response();
+    } else {
+        emit_hook_message(parts.join(" "));
+    }
+}
+
+fn handle_pre_command_hook() {
+    let mut raw_stdin = String::new();
+    if io::stdin().read_to_string(&mut raw_stdin).is_ok() {
+        let cleaned = raw_stdin.trim().trim_start_matches('\u{feff}');
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(cleaned) {
+            let ws_root = val
+                .get("workspacePaths")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|v| v.as_str())
+                .or_else(|| val.get("cwd").and_then(|v| v.as_str()))
+                .map(Path::new);
+            let (cfg, _) = load_config(ws_root);
+
+            if let Some(cmd_line) = val
+                .get("toolCall")
+                .and_then(|tc| tc.get("args"))
+                .and_then(|args| {
+                    args.get("CommandLine")
+                        .or_else(|| args.get("command"))
+                        .and_then(|v| v.as_str())
+                })
+            {
+                if let Some(reason) = check_command_anti_bypass(cmd_line, &cfg.anti_bypass) {
+                    let resp = serde_json::json!({
+                        "decision": "deny",
+                        "reason": reason
+                    });
+                    println!("{}", resp);
+                    return;
+                }
+            }
+        }
+    }
+    println!("{{\"decision\":\"allow\"}}");
 }
 
 fn handle_stop_hook(raw_cleaned: &str) {
@@ -127,8 +178,16 @@ fn handle_stop_hook(raw_cleaned: &str) {
         .or_else(|| input.cwd.as_deref().filter(|s| !s.is_empty()).map(Path::new));
 
     let (base_cfg, _) = load_config(ws_root);
-    let (output, _) = evaluate_stop_hook(&input, &base_cfg.task_watchdog);
-    if let Ok(json_str) = serde_json::to_string(&output) {
+    let (watchdog_out, _) = evaluate_stop_hook(&input, &base_cfg.task_watchdog);
+    if watchdog_out.decision == "continue" {
+        if let Ok(json_str) = serde_json::to_string(&watchdog_out) {
+            println!("{}", json_str);
+            return;
+        }
+    }
+
+    let (closure_out, _) = evaluate_verify_closure_stop(&input, ws_root, &base_cfg.verify_closure);
+    if let Ok(json_str) = serde_json::to_string(&closure_out) {
         println!("{}", json_str);
     } else {
         println!("{{\"decision\":\"allow\"}}");
@@ -155,23 +214,29 @@ fn main() {
                 handle_pre_edit_hook(args.get(2).map(|s| s.as_str()));
                 return;
             }
+            "--pre-command" => {
+                handle_pre_command_hook();
+                return;
+            }
             "--help" | "-h" => {
-                println!("agy-enhancer v0.3.2 (Agent-Native Runtime Enhancer Core)");
+                println!("agy-enhancer v0.4.0 (Agent-Native Runtime Enhancer Core)");
                 println!("Usage:");
                 println!("  agy-enhancer                   Run as PreInvocation hook (reads stdin)");
-                println!("  agy-enhancer --session-start   Run as SessionStart hook (reads stdin, emits memory radar once)");
-                println!("  agy-enhancer --stop            Run as Stop hook (reads stdin, guards unmonitored background tasks)");
-                println!("  agy-enhancer --pre-edit        Run as PreToolUse edit_file auto-sanitizer/normalizer");
+                println!("  agy-enhancer --session-start   Run as SessionStart hook (reads stdin, emits memory & verify radar)");
+                println!("  agy-enhancer --stop            Run as Stop hook (reads stdin, guards background tasks & unverified edits)");
+                println!("  agy-enhancer --pre-edit        Run as PreToolUse edit_file/write_file sanitizer & integrity guard");
+                println!("  agy-enhancer --pre-command     Run as PreToolUse run_command anti-bypass guard");
                 println!("  agy-enhancer --config          Print currently resolved configuration");
                 println!("  agy-enhancer --probe <file> [model]   Probe token counts and invariants from transcript file");
                 println!("  agy-enhancer --probe-stop <file>      Simulate Stop watchdog verdict (fullyIdle=false) on transcript");
                 println!("  agy-enhancer --simulate <num> [model] Simulate semantic message for token count");
                 println!("  agy-enhancer --memory [dir]    Inspect project epistemic memory radar");
+                println!("  agy-enhancer --verify [dir]    Inspect project verification harness radar");
                 println!("  agy-enhancer --version         Show version");
                 return;
             }
             "--version" | "-v" => {
-                println!("agy-enhancer 0.3.2");
+                println!("agy-enhancer 0.4.0");
                 return;
             }
             "--config" => {
@@ -263,6 +328,20 @@ fn main() {
                 }
                 return;
             }
+            "--verify" => {
+                let target_dir = args.get(2).map(PathBuf::from).unwrap_or_else(|| {
+                    env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+                });
+                let (cfg, _) = load_config(Some(&target_dir));
+                let hint = probe_verify_harness(Some(&target_dir), &cfg.verify_radar);
+                println!("Inspecting Verification Harness at: {}", target_dir.display());
+                if let Some(h) = hint {
+                    println!("Verify Radar Output: {}", h);
+                } else {
+                    println!("Verify Radar Output: (None - no Taskfile.yml or known language manifest detected)");
+                }
+                return;
+            }
             _ => {}
         }
     }
@@ -349,6 +428,14 @@ fn main() {
         if let Some(hint) = probe_recent_read_invariants_with_template(transcript_path, &cfg.slice_invariants.template) {
             if !hint.trim().is_empty() {
                 parts.push(hint);
+            }
+        }
+    }
+
+    if cfg.anti_reward_hacking.enabled {
+        if let Some(guard_msg) = probe_recent_reward_hacking(transcript_path, &cfg.anti_reward_hacking) {
+            if !guard_msg.trim().is_empty() {
+                parts.push(guard_msg);
             }
         }
     }
