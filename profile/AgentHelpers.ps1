@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # 🤖 AGENT-NATIVE HIGH-DENSITY CLI HELPERS (V3 - Lean & Hardened)
 # =====================================================================
 # 本腳本提供專為 AI Agent 設計的低 Token、無重複功能 PowerShell 輔助函數。
@@ -191,6 +191,110 @@ function start-gui {
     Start-ScheduledTask -TaskName $taskName | Out-Null
     Start-Sleep -Milliseconds 600
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false | Out-Null
+}
+
+# 9. 低噪音驗證包裝器 (Context-Efficient Backpressure: 成功只回 1 行 JSON，失敗才輸出精簡錯誤並保留完整 log)
+function verifyj {
+    # 使用 $args 避免 PowerShell 參數綁定與被包裝指令的旗標 (-m, -l, -D, -v 等) 衝突
+    if ($args.Count -lt 2) {
+        [PSCustomObject]@{ ok = $false; err = "Usage: verifyj <label> <command> [args...]" } | ConvertTo-Json -Compress
+        $global:LASTEXITCODE = 2
+        return
+    }
+
+    $label = [string]$args[0]
+    $maxLines = 60
+    if ($env:VERIFYJ_MAX_LINES -and ($env:VERIFYJ_MAX_LINES -match '^\d+$')) {
+        $maxLines = [int]$env:VERIFYJ_MAX_LINES
+    }
+
+    $cmdTokens = @($args | Select-Object -Skip 1)
+    if ($cmdTokens.Count -ge 2 -and ($cmdTokens[0] -match '^--max-lines=(\d+)$')) {
+        $maxLines = [int]$Matches[1]
+        $cmdTokens = @($cmdTokens | Select-Object -Skip 1)
+    }
+
+    if ($cmdTokens.Count -lt 1) {
+        [PSCustomObject]@{ ok = $false; label = $label; err = "Missing command" } | ConvertTo-Json -Compress
+        $global:LASTEXITCODE = 2
+        return
+    }
+
+    $prevEap = $ErrorActionPreference
+    $hasNativePref = Test-Path variable:PSNativeCommandUseErrorActionPreference
+    $prevNativePref = if ($hasNativePref) { $PSNativeCommandUseErrorActionPreference } else { $false }
+    $ErrorActionPreference = 'Continue'
+    if ($hasNativePref) { $PSNativeCommandUseErrorActionPreference = $false }
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $rawLines = @()
+    $exitCode = 0
+    try {
+        if ($cmdTokens[0] -is [scriptblock]) {
+            $global:LASTEXITCODE = 0
+            $rawLines = @(& $cmdTokens[0] 2>&1 | ForEach-Object { "$_" })
+            $okCmd = $?
+            $exitCode = if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { [int]$LASTEXITCODE } elseif ($okCmd) { 0 } else { 1 }
+        } else {
+            $exe = [string]$cmdTokens[0]
+            $exeArgs = @($cmdTokens | Select-Object -Skip 1)
+            $global:LASTEXITCODE = 0
+            $rawLines = @(& $exe @exeArgs 2>&1 | ForEach-Object { "$_" })
+            $okCmd = $?
+            $exitCode = if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { [int]$LASTEXITCODE } elseif ($okCmd) { 0 } else { 1 }
+        }
+    } catch {
+        $rawLines += "$_"
+        $exitCode = if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { [int]$LASTEXITCODE } else { 1 }
+    } finally {
+        $sw.Stop()
+        $ErrorActionPreference = $prevEap
+        if ($hasNativePref) { $PSNativeCommandUseErrorActionPreference = $prevNativePref }
+    }
+
+    $ms = [int]$sw.ElapsedMilliseconds
+    if ($exitCode -eq 0) {
+        [PSCustomObject]@{ ok = $true; label = $label; ms = $ms } | ConvertTo-Json -Compress
+        $global:LASTEXITCODE = 0
+        return
+    }
+
+    # 失敗時剝除 ANSI 色碼與純空白尾行，將完整 log 寫入暫存檔並只回傳精簡摘要
+    $ansiRegex = [regex]'\x1b\[[0-9;?]*[ -/]*[@-~]'
+    $cleanLines = @($rawLines | ForEach-Object { $ansiRegex.Replace("$_", '').TrimEnd() } | Where-Object { $_ -ne '' })
+
+    $safeLabel = ($label -replace '[^a-zA-Z0-9_-]', '_')
+    if ([string]::IsNullOrWhiteSpace($safeLabel)) { $safeLabel = 'check' }
+    $logPath = Join-Path ([System.IO.Path]::GetTempPath()) "verifyj_${safeLabel}_$PID.log"
+    try {
+        [System.IO.File]::WriteAllLines($logPath, [string[]]$cleanLines, [System.Text.UTF8Encoding]::new($false))
+    } catch {
+        $logPath = ""
+    }
+
+    $total = $cleanLines.Count
+    $header = [PSCustomObject]@{
+        ok    = $false
+        label = $label
+        code  = $exitCode
+        ms    = $ms
+        lines = $total
+        log   = $logPath
+    } | ConvertTo-Json -Compress
+
+    Write-Output $header
+    if ($total -le $maxLines) {
+        $cleanLines | ForEach-Object { Write-Output $_ }
+    } else {
+        $headCount = [math]::Floor($maxLines / 2)
+        $tailCount = $maxLines - $headCount
+        $omitted = $total - $maxLines
+        $cleanLines[0..($headCount - 1)] | ForEach-Object { Write-Output $_ }
+        Write-Output "... ($omitted lines omitted; full log: $logPath) ..."
+        $cleanLines[($total - $tailCount)..($total - 1)] | ForEach-Object { Write-Output $_ }
+    }
+
+    $global:LASTEXITCODE = $exitCode
 }
 
 

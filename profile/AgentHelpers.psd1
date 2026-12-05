@@ -1,9 +1,9 @@
-@{
+﻿@{
     # 模組根指令碼檔
     RootModule = 'AgentHelpers.psm1'
 
     # 模組版本號
-    ModuleVersion = '1.0.0'
+    ModuleVersion = '1.1.0'
 
     # 唯一標識 GUID
     GUID = '9d4f40f0-826a-4d3e-90cb-4672e87c0e64'
@@ -28,7 +28,8 @@
         'portj',
         'psj',
         'killp',
-        'start-gui'
+        'start-gui',
+        'verifyj'
     )
 
     # 匯出的 Cmdlet、別名、變數
