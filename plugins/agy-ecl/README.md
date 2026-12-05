@@ -13,19 +13,17 @@
 
 ---
 
-## Directory Structure
+## Ledger Structure
 
 ```
-.agent/semantics/
-├── INDEX.yaml            # L0 Global Intent Routing (<200 tokens)
-├── player.yaml           # L1 Domain Causal Graph
-└── billing.yaml          # L1 Domain Causal Graph
+.agent/
+└── ecl.yaml              # Single-file Causal & Invariant Ledger (queried via rg / PreInvocation hook)
 ```
 
 ---
 
 ## Commands & Skills
 
-- `/ecl-bootstrap [src_dir]`: Scans codebase and initializes `.agent/semantics/` with LLM-enriched causal clusters.
-- `/ecl-sync`: Recalibrates physical line numbers across all YAML clusters using `ast-grep`.
+- `/ecl-bootstrap [src_dir]`: Scans codebase (delegated to `self` subagent) and initializes `.agent/ecl.yaml` with LLM-enriched causal clusters.
+- `/ecl-sync`: Recalibrates physical line numbers (`#L{start}-{end}`) in `.agent/ecl.yaml` using `ast-grep` with zero token cost.
 - `/ecl-learn [incident_summary]`: Distills bug fix lessons into non-negotiable architectural invariants in relevant cluster rules.

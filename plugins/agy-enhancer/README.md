@@ -1,69 +1,69 @@
-# agy-enhancer (Agent 執行期增強旗艦套件 / AAEP Runtime Suite)
+# agy-enhancer `v0.5.0` (Agent 執行期增強旗艦套件 / AAEP Runtime Suite)
 
-為 Google Antigravity CLI 打造的頂級旗艦增強套件，集結 **AAEP 自主工程協議大腦**、**Agent-Native CLI 工具鏈規則（含自愈安裝）** 與 **< 1ms Rust 原生神經中樞**。一鍵安裝即可讓 Agent 具備動態姿態調度、排版不變量感知、專案實證記憶雷達、工具調用自愈修復與環境自動配置能力。
+為 Google Antigravity CLI 打造的頂級旗艦增強套件，集結 **AAEP 自主工程協議大腦**、**Agent-Native CLI 工具鏈規則**、**`verify-harness` 跨語言驗證技能** 與 **< 1ms Rust 原生零噪音神經中樞**。一鍵安裝即可讓 Agent 具備降噪版動態姿態調度、專案記憶與驗證雷達、編輯自愈、防作弊與安全底線護欄、結案驗證閉環，以及可量測的本地 Telemetry。
 
 ---
 
 ## 套件結構組成 (Components)
 
 * **Rules (2 組內建硬規則)**：
-  * `rules/AAEP.md`：**自主工程代理協議 (AAEP)** 四階段生命週期（事實查證、先抽後建、外科編輯、實證閉環與記憶蒸餾）。
-  * `rules/CLI_TOOLCHAIN.md`：**Windows pwsh 工具鏈與自愈安裝協議**（優先使用 `lsj` / `topj` / `outline`，遭遇未安裝時主動執行環境自愈安裝，絕不低效降級）。
-* **Hooks (1 組原生 Rust 二進位中樞)**：
-  * `SessionStart` (`--session-start`)：於對話開局以官方 `systemMessage` 格式單次喚醒 `[Project Memory]`，避免長對話跨越 64KB 視窗重複刷屏。
-  * `PreInvocation`：反向解析 Transcript，以 `systemMessage` 注入 `[Context Posture]` 與 `[Target Invariant]`（並僅於新會話首輪 `initialNumSteps <= 2 && invocationNum <= 1` 保留舊配置回退）。
-  * `PreToolUse` (`edit_file`)：CRLF 實體正規化、行號前綴過濾、空行容錯與 `overwrite` 參數修復（同時支援單區塊 `Target`/`Replacement` 與 `1.5.22+` 多區塊 `Edits` 陣列）。
-  * `Stop` (`--stop`)：背景任務睡前安檢（Task Watchdog），僅在 `NO_TOOL_CALL`、`fullyIdle == false` 且 `continuationActive == false` 時反向掃描本回合 Transcript，精準攔截未設 `schedule` / `NotificationTimeoutSeconds` 即休眠的失聯風險（不碰 `PreToolUse` 權限、對日常短指令零延遲）。
+  * `rules/AAEP.md`：**自主工程代理協議 (AAEP)** 四階段生命週期（事實查證、設計克制與先抽後建、外科手術編輯、實證驗證階梯與 Anti-Reward-Hacking 誠信閘門）。
+  * `rules/CLI_TOOLCHAIN.md`：**精簡版 Windows pwsh 工具鏈規範**（優先使用 `lsj` / `topj` / `outline` / `verifyj` / `rg` / `fd`，並在缺少 Helper 時自動自愈載入）。
+* **Skills (1 組按需專家技能)**：
+  * `skills/verify-harness/SKILL.md`：為任意語言專案（Python/`uv`、TS/`pnpm`、Rust/`cargo`、Go、Polyglot）設計或審計 Agent-First 驗證 Harness，建立標準 `Taskfile.yml`（`verify:fast|scope|full|smoke`）、低噪音 `verifyj` 包裝與 `ast-grep` 規則。
+* **Hooks (1 組原生 Rust 二進位中樞 — 覆蓋全生命週期)**：
+  * `SessionStart` (`--session-start`)：開局單次喚醒 `[Project Memory]` 與 `[Verify Harness]` 雷達，其餘回合零磁碟 I/O。
+  * `PreInvocation`：反向掃描 Transcript，低噪音注入 `[Context Posture]`、`[Target Invariant]`（預設僅偵測真 `\t` 縮排）與 `[Anti-Reward-Hacking]` 軟警示。
+  * `PreToolUse` (`edit_file|write_file` / `--pre-edit`)：執行 Delta-only 真金鑰寫入硬攔截（`deny`）、選配 Strict 模式反作弊檢查，以及 `edit_file` 的 CRLF/BOM 實體正規化、行號剝除、空行容錯與 `overwrite` 自愈修復（同時支援單區塊與 `Edits` 多區塊陣列）。
+  * `PreToolUse` (`run_command` / `--pre-command`)：執行防繞過檢查（`--no-verify`、`[skip ci]`）、機密檔暫存與強推主分支硬攔截（`deny`），以及破壞性指令人工確認閘門（`ask`）。
+  * `Stop` (`--stop`)：依序執行互斥的 **Task Watchdog**（`fullyIdle == false`）與 **Verify Closure Gate**（`fullyIdle != false`，防止改完程式碼未執行驗證即收尾），皆受 `continuationActive` 單次保護杜絕死循環。
 
 ---
 
-## 核心四大增強模組
+## 核心增強模組（v0.5.0）
 
-1. **Context Posture Governance（模型感知零噪音工作記憶體調度與近因重錨定）**：
-   * 透過 Hook `stdin` 傳入的 `transcriptPath` 與 `modelName`，以反向區塊 Seek（`SeekFrom::Start`）只掃描檔案末尾，並支援依模型套用 `model_profiles`（例如對 Gemini 4 Hydrogen 自動切換至 `300k` 預算與非催促型 Posture 訊息）。
-   * 解析出最新一輪 `PLANNER_RESPONSE` 的權威計數：`input_tokens` 與 `cache_read_tokens`。
-   * 以預設 **200k tokens**（可依 `model_profiles` 動態覆寫）為最佳注意力基準，動態執行「平時靜默 ＋ 長文本近因重錨定（Recency Re-Anchoring）」：
-     - **NOMINAL**（`< 60%` / 預設 `< 120k`）：**完全靜默（Zero Noise）**，不輸出任何冗餘標籤，避免日常回合產生注意力疲勞。
-     - **TIGHT**（預設 `60% ~ 85%`）：注入 `[Context Posture: TIGHT]` 近因重錨定，提醒使用 `outline`/`rg` 精準切片、將跨檔檢索委派給 `research` subagent，並在修復失敗時追查跨模組因果鏈而非重複局部微調。
-     - **CRITICAL**（預設 `>= 85%`）：注入 `[Context Posture: CRITICAL]` 啟動嚴格 Context Firewall，將剩餘探索、Log 排查或獨立子任務全面委派給 `research`/`self` subagent，主對話僅執行 `rg` 錨點編輯並推進驗證閉環（絕不催促使用者 `/compact` 或 `/handoff`）。
-   * **零數字干擾**：計算全留在 Rust 底層，絕不向 LLM 洩漏數字雜訊。
-2. **Epistemic Memory Radar（專案實證記憶雷達 — `SessionStart` 單次開局喚醒）**：
-   * 自動探測當前 Workspace 是否包含 `.agents/memory/`（如 `pitfalls.md`）。
-   * 掛載於 **`SessionStart` Hook**（每個 Session 只觸發一次，零常規回合磁碟 I/O 並徹底消除 64KB 視窗滾出後的重複刷屏；同時於 `PreInvocation` 保留 `invocationNum <= 1` 舊版 `hooks.json` 相容回退）：
-     - 若偵測到條目：以 `systemMessage` 注入 `[Project Memory: active (.agents/memory/pitfalls.md - N entries; query via rg)]`。
-     - 若目錄存在但尚未沉澱：注入 `[Project Memory: ready (...; distill non-obvious traps)]`。
-     - 若專案未啟用 memory 目錄，則保持完全靜默（Zero Noise）。
-3. **Target Invariant Detector（多檔平行讀取支援與排版不變量感知）**：
-   * 當前一回合執行了 `read_file`（支援同一回合平行讀取多個檔案合併掃描），Hook 自動分析讀取切片中的微觀排版特徵：
-     - **非典型縮排**：探測奇數空格（如 3 格、5 格，自動排除 ` * ` 多行註解星號行）或 Tab 縮排，防止模型慣性套用 4 格縮排。
-     - **跳脫字元**：探測程式碼中的雙反斜線（`\\` 如 LaTeX 或正則），提醒模型在 JSON 工具呼叫中加倍跳脫（`\\\\`）。
-     - （註：行尾空白已交由 `PreToolUse` 無感自愈對齊，不再拋出警告消耗模型注意力。）
-   * 輸出如 `[Target Invariant: 3-space indent; \\ escape; match verbatim]`，達成零失誤編輯。
-4. **PreToolUse Active Interception & Self-Healing（編輯攔截與自愈修復）**：
-   * 掛載於 `PreToolUse` (`edit_file`)，主動執行安全檢查：
-     - **CRLF 物理正規化**：將目標檔案統一把關為乾淨換行。
-     - **行號前綴自動剝除**：自動清除模型意外複製的 `12: ` 檢視行號。
-     - **空白行容錯比對**：消除空行差異導致的比對失敗。
-     - **參數重寫覆蓋（`overwrite`）**：直接在工具調用前修正單區塊 `Target`/`Replacement` 或 `1.5.22+` 多區塊 `Edits` 陣列，拯救潛在失敗。
-5. **Task Watchdog（`Stop` Hook 精準背景任務睡前安檢）**：
-   * 掛載於 `Stop` Hook（僅在 Turn 準備結束時執行，對平常工具呼叫零延遲、零權限副作用）。
-   * 採四層防誤觸閘門：`terminationReason == "NO_TOOL_CALL"`、`fullyIdle == false`、`continuationActive == false`（每回合最多攔一次，杜絕死循環），再掃描當前 Turn 的 Transcript：
-     - **自動放行**：已設 `schedule`、剛啟動含 `NotificationTimeoutSeconds` 的指令、刻意 `IsDaemon: true`、啟動 Subagent/Workflow、已 `kill` 該任務，或僅為無關問答回合。
-     - **精準攔截（`decision: "continue"`）**：`manage_task(status/list)` 看到 `RUNNING` 卻未掛 `schedule`、啟動非 Daemon 背景指令漏設 `NotificationTimeoutSeconds` 且未排程，或被計時/超時通知喚醒後未重設下一次檢查點。
+1. **Context Posture Governance（降噪版模型感知工作記憶體調度）**：
+   * 以反向 64KB Seek 讀取最新 `PLANNER_RESPONSE` 的 `input_tokens + cache_read_tokens`，並依 `model_profiles`（first-match）套用不同模型的上下文上限。
+   * **NOMINAL**（`< 60%`）：完全靜默；**TIGHT**（`60% ~ 85%`）與 **CRITICAL**（`>= 85%`）：注入近因重錨定提示，並受 `posture_cooldown_turns`（預設 **`25` 步**）節流，避免長對話反覆刷屏。
+2. **SessionStart 雙雷達（Project Memory + Verify Harness）**：
+   * **Epistemic Memory Radar**：偵測 `.agents/memory/`（如 `pitfalls.md`）並於開局單次喚醒，提醒按需用 `rg` 查詢。
+   * **Verify Harness Radar**：偵測專案根目錄 `Taskfile.yml` 的 `verify:*` 任務；若無 `Taskfile.yml` 則自動辨識技術棧（Rust / Node / Python / Go）提示搭配 `verifyj` 或 `verify-harness` 技能（不擅自建立檔案）。
+3. **Target Invariant Detector（v0.5.0 降噪版）**：
+   * 預設**僅偵測真實 Tab (`\t`) 縮排**並內建 `cooldown_turns: 15` 去重，徹底消除 Markdown 奇數縮排與 Windows `\\` 路徑的歷史誤報（仍保留 `detect_odd_indents` / `detect_double_backslashes` 供需要時於 `config.json` 手動開啟）。
+4. **PreToolUse Self-Healing Sanitizer（零噪音背景自愈）**：
+   * 在 `edit_file` 執行前無感修正目標檔 CRLF/BOM、剝除複製誤帶的行號前綴、容錯空行差異並透過 `overwrite` 重寫參數，全程 0 提示干擾。
+5. **Verification Integrity & Closure Guards（驗證誠信與結案閉環）**：
+   * **Anti-Bypass (`--pre-command`, `deny`)**：硬擋 `git commit/push/merge/cherry-pick/rebase --no-verify`、`git commit -n`、`[skip ci]` / `[ci skip]`（精準排除 `rg` 或 `git log -n`）。
+   * **Anti-Reward-Hacking (`advisory` 預設 / 可選 `strict`)**：僅掃描新增 delta，偵測新加入的 `# noqa`、`# type: ignore`、`@ts-ignore`、`eslint-disable`、`#[ignore]`、`pytest.mark.skip`、`it.skip(` 或放鬆 lint 設定。
+   * **Verify Closure (`--stop`, one-shot `continue`)**：若本回合修改了原始碼且最後一次修改後尚未執行任何非只讀驗證指令，於收尾前提醒補跑對應驗證指令。
+6. **Zero-Noise Safety Guardrails（安全底線防火牆 — 平常 0 噪音）**：
+   * **硬攔截（`deny`）**：
+     - `--pre-edit`：僅掃新增 delta，阻擋寫入高確信度私鑰/金鑰（PEM Private Key、AWS `AKIA...`、GitHub `ghp_`/`github_pat_`、Anthropic/OpenAI `sk-ant-api`/`sk-proj-`、Google `AIza...`、Slack `xoxb-`/`xoxp-`），自動忽略 placeholder 與 `.env.example`。
+     - `--pre-command`：阻擋 `git add` 機密檔（`.env`、`.env.local/.prod`、`*.pem`、`*.key`、`id_rsa`、`credentials.json` 等，放行 `.env.example`/`.sample`/`.template`）與 `git push --force`/`-f` 推向 `main`/`master`。
+   * **人工確認閘門（`ask`）**：
+     - 全倉破壞性 Git（`git reset --hard`、`git checkout/restore .`、無指定子路徑的 `git clean -f`、非主分支的 `git push --force`；放行局部路徑回滾與 `--force-with-lease`）。
+     - 跨出 workspace 或指向根目錄/家目錄/`..` 的遞迴強制刪除（`rm -rf` / `Remove-Item -Recurse -Force`；放行專案內安全子目錄清理）。
+     - 破壞性 SQL 與基礎設施指令（`DROP DATABASE/SCHEMA/TABLE`、`TRUNCATE TABLE`、`terraform destroy`、`kubectl delete namespace`、`docker volume/system prune`；自動排除 `rg`/`grep`/`git`/`echo`）。
+7. **Task Watchdog（`--stop` 背景任務睡前安檢）**：
+   * 當 `fullyIdle == false` 且 `NO_TOOL_CALL` 時，檢查是否留下 `RUNNING` 背景任務或未設定 `NotificationTimeoutSeconds` / `schedule` 即準備休眠，精準提醒一次。
+8. **Local Hook Telemetry & `--stats`（零隱私風險後台可視化）**：
+   * 平常 `allow` 零寫入；僅於 Hook 實際介入時 append 一行 `{ts, event, rule, action, ms}` 至 `~/.gemini/config/plugins/agy-enhancer/telemetry.jsonl`（預設 2MB 自動輪轉 `.1`，絕不記錄程式碼、路徑或指令參數；支援環境變數 `AGY_ENHANCER_TELEMETRY_PATH` 覆寫以便隔離測試）。
 
 ---
 
-## 建置與安裝
-
-### 1. 本地編譯與部署
+## 建置、驗證與安裝
 
 ```powershell
+# 1. 執行倉庫完整驗證（strict clippy -D warnings + 單元測試 + JSON/PS1 檢查）
+task verify:full
+
+# 2. 本地編譯 release binary 並部署至 plugins/agy-enhancer/bin/
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1 -Build
-```
 
-### 2. 全域安裝（套用至所有 Antigravity 專案）
+# 3. 執行黑箱煙霧測試（SessionStart / Anti-Bypass / Safety Guard / Telemetry Stats）
+task verify:smoke
 
-```powershell
+# 4. 全域安裝（同步 binary、rules、skills、自動合併新 config 區段並安裝 AgentHelpers 模組）
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1 -Global
 ```
 
@@ -71,26 +71,33 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 
 ## 自訂配置 (`config.json`)
 
-支援熱讀取配置，修改後下一輪對話立即生效，無需重新編譯：
-
-* **本機配置**：`plugins/agy-enhancer/config.json`
-* **全域配置**：`~/.gemini/config/plugins/agy-enhancer/config.json`
-* **專案覆寫**：`.agents/enhancer.json`
+支援熱讀取配置，修改後下一輪對話立即生效，無需重新編譯（載入順序：專案 `.agents/enhancer.json` ➔ 外掛目錄 ➔ 全域 `~/.gemini/config/plugins/agy-enhancer/config.json`）：
 
 ```json
 {
   "context_limit": 200000,
-  "thresholds": {
-    "tight": 0.60,
-    "critical": 0.85
+  "posture_cooldown_turns": 25,
+  "thresholds": { "tight": 0.60, "critical": 0.85 },
+  "memory_radar": { "enabled": true },
+  "slice_invariants": {
+    "enabled": true,
+    "detect_tabs": true,
+    "detect_odd_indents": false,
+    "detect_double_backslashes": false,
+    "cooldown_turns": 15
   },
-  "messages": {
-    "nominal": "",
-    "tight": "[Context Posture: TIGHT] Protect working memory: use outline/rg slices, delegate broad audits to research subagent or run_workflow, and trace causal chains rather than repeating local edits.",
-    "critical": "[Context Posture: CRITICAL] Working memory near ceiling. Offload remaining discovery, log forensics, or bulk fan-out to research/self subagents or run_workflow; keep primary reads rg-anchored and suppress verbose CLI output."
-  },
-  "memory_radar": {
-    "enabled": true
+  "task_watchdog": { "enabled": true },
+  "verify_radar": { "enabled": true },
+  "anti_bypass": { "enabled": true, "block_no_verify": true, "block_skip_ci": true },
+  "anti_reward_hacking": { "enabled": true, "mode": "advisory" },
+  "verify_closure": { "enabled": true },
+  "telemetry": { "enabled": true, "max_file_bytes": 2097152 },
+  "safety_guard": {
+    "enabled": true,
+    "block_secret_writes": true,
+    "block_secret_staging": true,
+    "block_force_push_main": true,
+    "ask_destructive_commands": true
   },
   "model_profiles": [
     { "match_pattern": "orchestrator", "context_limit": 350000, "thresholds": { "tight": 0.65, "critical": 0.88 } },
@@ -102,31 +109,28 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 }
 ```
 
-`model_profiles` 依陣列順序採 **first-match（不分大小寫子字串比對 `modelName`）** 覆寫（`orchestrator` 置於 `neon`/`carbon` 之前以精準區分 `Orchestrator (Neon)`），未指定的欄位沿用頂層預設值；支援覆寫 `context_limit`、`thresholds`（`tight`/`critical`）、`messages`（`nominal`/`tight`/`critical`）與 `slice_invariants_enabled`。
-
 ---
 
-## 命令列手動診斷
+## 命令列手動診斷與統計
 
 ```powershell
-# 檢視幫助
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --help
+# 查看近 7 天 Hook 介入統計（0 = 全部，支援 --json）
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --stats 7
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --stats 0 --json
 
-# 檢視當前載入之配置
+# 檢視版本、幫助與當前生效配置
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --version
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --help
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --config
 
-# 探測 Transcript 與代碼不變量（可選帶入模型名稱）
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --probe "C:\path\to\transcript.jsonl"
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --probe "C:\path\to\transcript.jsonl" "Gemini 4 Hydrogen"
+# 探測專案 Memory 與 Verification Harness 雷達
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --memory "."
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --verify "."
 
-# 模擬 Stop Task Watchdog 判定（假設 fullyIdle=false）
+# 探測 Transcript 水位、縮排不變量與 Stop Watchdog 判定
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --probe "C:\path\to\transcript.jsonl"
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --probe-stop "C:\path\to\transcript.jsonl"
 
-# 探測專案 Memory 狀態
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --memory "."
-
-# 模擬 Token 水位姿態（預設 / 指定模型）
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --simulate 50000
-.\plugins\agy-enhancer\bin\agy-enhancer.exe --simulate 200000 "Gemini 4 Hydrogen"
+# 模擬 Token 水位姿態
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --simulate 270000 "Gemini 4 Hydrogen"
 ```
