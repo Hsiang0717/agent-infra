@@ -36,6 +36,22 @@ fn default_true() -> bool {
     true
 }
 
+fn default_false() -> bool {
+    false
+}
+
+fn default_slice_cooldown_turns() -> usize {
+    15
+}
+
+fn default_posture_cooldown_turns() -> usize {
+    25
+}
+
+fn default_telemetry_max_bytes() -> u64 {
+    2 * 1024 * 1024
+}
+
 fn default_memory_active_template() -> String {
     "[Project Memory: active (.agents/memory/pitfalls.md - {count} entries; query via rg)]".to_string()
 }
@@ -52,6 +68,14 @@ fn default_memory_ready_template() -> String {
 pub struct SliceInvariantsConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub detect_tabs: bool,
+    #[serde(default = "default_false")]
+    pub detect_odd_indents: bool,
+    #[serde(default = "default_false")]
+    pub detect_double_backslashes: bool,
+    #[serde(default = "default_slice_cooldown_turns")]
+    pub cooldown_turns: usize,
     #[serde(default = "default_slice_invariants_template")]
     pub template: String,
 }
@@ -60,6 +84,10 @@ impl Default for SliceInvariantsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            detect_tabs: true,
+            detect_odd_indents: false,
+            detect_double_backslashes: false,
+            cooldown_turns: default_slice_cooldown_turns(),
             template: default_slice_invariants_template(),
         }
     }
@@ -181,6 +209,49 @@ pub fn default_verify_closure_message() -> String {
     "[Verification Gate] Source files were modified ({files}) with no verification command run after the last edit. Run `{hint}` before finishing, or explain concisely why verification is not applicable.".to_string()
 }
 
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct TelemetryConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_telemetry_max_bytes")]
+    pub max_file_bytes: u64,
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_file_bytes: default_telemetry_max_bytes(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct SafetyGuardConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub block_secret_writes: bool,
+    #[serde(default = "default_true")]
+    pub block_secret_staging: bool,
+    #[serde(default = "default_true")]
+    pub block_force_push_main: bool,
+    #[serde(default = "default_true")]
+    pub ask_destructive_commands: bool,
+}
+
+impl Default for SafetyGuardConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            block_secret_writes: true,
+            block_secret_staging: true,
+            block_force_push_main: true,
+            ask_destructive_commands: true,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
 pub struct PartialThresholdConfig {
     #[serde(default)]
@@ -216,6 +287,8 @@ pub struct ModelProfileConfig {
 pub struct MonitorConfig {
     #[serde(default = "default_context_limit")]
     pub context_limit: u64,
+    #[serde(default = "default_posture_cooldown_turns")]
+    pub posture_cooldown_turns: usize,
     #[serde(default)]
     pub thresholds: ThresholdConfig,
     #[serde(default)]
@@ -235,6 +308,10 @@ pub struct MonitorConfig {
     #[serde(default)]
     pub verify_closure: VerifyClosureConfig,
     #[serde(default)]
+    pub telemetry: TelemetryConfig,
+    #[serde(default)]
+    pub safety_guard: SafetyGuardConfig,
+    #[serde(default)]
     pub model_profiles: Vec<ModelProfileConfig>,
 }
 
@@ -242,6 +319,7 @@ impl Default for MonitorConfig {
     fn default() -> Self {
         Self {
             context_limit: default_context_limit(),
+            posture_cooldown_turns: default_posture_cooldown_turns(),
             thresholds: ThresholdConfig::default(),
             messages: MessagesConfig::default(),
             memory_radar: MemoryRadarConfig::default(),
@@ -251,6 +329,8 @@ impl Default for MonitorConfig {
             anti_bypass: AntiBypassConfig::default(),
             anti_reward_hacking: AntiRewardHackingConfig::default(),
             verify_closure: VerifyClosureConfig::default(),
+            telemetry: TelemetryConfig::default(),
+            safety_guard: SafetyGuardConfig::default(),
             model_profiles: Vec::new(),
         }
     }

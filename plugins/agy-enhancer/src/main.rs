@@ -1,14 +1,18 @@
 mod config;
 mod invariants;
 mod posture;
+mod safety;
 mod sanitizer;
+mod telemetry;
 mod verification;
 mod watchdog;
 
 pub use config::*;
 pub use invariants::*;
 pub use posture::*;
+pub use safety::*;
 pub use sanitizer::*;
+pub use telemetry::*;
 pub use verification::*;
 pub use watchdog::*;
 
@@ -16,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::env;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 // ─── Data Structures ─────────────────────────────────────────────────────────
 
@@ -95,15 +100,18 @@ fn should_run_pre_invocation_memory_fallback(input: &HookInput) -> bool {
 }
 
 fn handle_session_start(input: &HookInput) {
+    let started = Instant::now();
     let ws_root = resolve_workspace_root(input);
     let (base_cfg, _) = load_config(ws_root);
     let cfg = base_cfg.resolve_for_model(input.model_name.as_deref());
     let mut parts = Vec::new();
+    let mut fired_rules: Vec<&'static str> = Vec::new();
 
     if cfg.memory_radar.enabled {
         if let Some(mem_hint) = probe_project_memory_with_config(ws_root, &cfg.memory_radar) {
             if !mem_hint.trim().is_empty() {
                 parts.push(mem_hint);
+                fired_rules.push("memory_radar");
             }
         }
     }
@@ -112,6 +120,7 @@ fn handle_session_start(input: &HookInput) {
         if let Some(verify_hint) = probe_verify_harness(ws_root, &cfg.verify_radar) {
             if !verify_hint.trim().is_empty() {
                 parts.push(verify_hint);
+                fired_rules.push("verify_radar");
             }
         }
     }
@@ -119,11 +128,16 @@ fn handle_session_start(input: &HookInput) {
     if parts.is_empty() {
         emit_empty_response();
     } else {
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        for rule in fired_rules {
+            record_event(&cfg.telemetry, "SessionStart", rule, "inject", elapsed_ms);
+        }
         emit_hook_message(parts.join(" "));
     }
 }
 
 fn handle_pre_command_hook() {
+    let started = Instant::now();
     let mut raw_stdin = String::new();
     if io::stdin().read_to_string(&mut raw_stdin).is_ok() {
         let cleaned = raw_stdin.trim().trim_start_matches('\u{feff}');
@@ -147,9 +161,28 @@ fn handle_pre_command_hook() {
                 })
             {
                 if let Some(reason) = check_command_anti_bypass(cmd_line, &cfg.anti_bypass) {
+                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                    record_event(&cfg.telemetry, "PreToolUse", "anti_bypass", "deny", elapsed_ms);
                     let resp = serde_json::json!({
                         "decision": "deny",
                         "reason": reason
+                    });
+                    println!("{}", resp);
+                    return;
+                }
+
+                if let Some(verdict) = check_command_safety(cmd_line, ws_root, &cfg.safety_guard) {
+                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                    record_event(
+                        &cfg.telemetry,
+                        "PreToolUse",
+                        verdict.rule,
+                        verdict.decision,
+                        elapsed_ms,
+                    );
+                    let resp = serde_json::json!({
+                        "decision": verdict.decision,
+                        "reason": verdict.reason
                     });
                     println!("{}", resp);
                     return;
@@ -161,6 +194,7 @@ fn handle_pre_command_hook() {
 }
 
 fn handle_stop_hook(raw_cleaned: &str) {
+    let started = Instant::now();
     let input: StopHookInput = match serde_json::from_str(raw_cleaned) {
         Ok(inp) => inp,
         Err(_) => {
@@ -180,6 +214,14 @@ fn handle_stop_hook(raw_cleaned: &str) {
     let (base_cfg, _) = load_config(ws_root);
     let (watchdog_out, _) = evaluate_stop_hook(&input, &base_cfg.task_watchdog);
     if watchdog_out.decision == "continue" {
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        record_event(
+            &base_cfg.telemetry,
+            "Stop",
+            "task_watchdog",
+            "continue",
+            elapsed_ms,
+        );
         if let Ok(json_str) = serde_json::to_string(&watchdog_out) {
             println!("{}", json_str);
             return;
@@ -187,6 +229,16 @@ fn handle_stop_hook(raw_cleaned: &str) {
     }
 
     let (closure_out, _) = evaluate_verify_closure_stop(&input, ws_root, &base_cfg.verify_closure);
+    if closure_out.decision == "continue" {
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        record_event(
+            &base_cfg.telemetry,
+            "Stop",
+            "verify_closure",
+            "continue",
+            elapsed_ms,
+        );
+    }
     if let Ok(json_str) = serde_json::to_string(&closure_out) {
         println!("{}", json_str);
     } else {
@@ -219,13 +271,14 @@ fn main() {
                 return;
             }
             "--help" | "-h" => {
-                println!("agy-enhancer v0.4.0 (Agent-Native Runtime Enhancer Core)");
+                println!("agy-enhancer v0.5.0 (Agent-Native Runtime Enhancer Core)");
                 println!("Usage:");
                 println!("  agy-enhancer                   Run as PreInvocation hook (reads stdin)");
                 println!("  agy-enhancer --session-start   Run as SessionStart hook (reads stdin, emits memory & verify radar)");
                 println!("  agy-enhancer --stop            Run as Stop hook (reads stdin, guards background tasks & unverified edits)");
-                println!("  agy-enhancer --pre-edit        Run as PreToolUse edit_file/write_file sanitizer & integrity guard");
-                println!("  agy-enhancer --pre-command     Run as PreToolUse run_command anti-bypass guard");
+                println!("  agy-enhancer --pre-edit        Run as PreToolUse edit_file/write_file sanitizer & secret/integrity guard");
+                println!("  agy-enhancer --pre-command     Run as PreToolUse run_command anti-bypass & safety guard");
+                println!("  agy-enhancer --stats [days] [--json]  Show local hook intervention telemetry (default: 7 days, 0 = all)");
                 println!("  agy-enhancer --config          Print currently resolved configuration");
                 println!("  agy-enhancer --probe <file> [model]   Probe token counts and invariants from transcript file");
                 println!("  agy-enhancer --probe-stop <file>      Simulate Stop watchdog verdict (fullyIdle=false) on transcript");
@@ -236,7 +289,27 @@ fn main() {
                 return;
             }
             "--version" | "-v" => {
-                println!("agy-enhancer 0.4.0");
+                println!("agy-enhancer 0.5.0");
+                return;
+            }
+            "--stats" => {
+                let mut days: u64 = 7;
+                let mut as_json = false;
+                for arg in args.iter().skip(2) {
+                    if arg == "--json" {
+                        as_json = true;
+                    } else if let Ok(parsed) = arg.parse::<u64>() {
+                        days = parsed;
+                    }
+                }
+                let summary = compute_stats(days);
+                if as_json {
+                    if let Ok(json) = serde_json::to_string_pretty(&summary) {
+                        println!("{}", json);
+                    }
+                } else {
+                    print!("{}", format_stats_table(&summary));
+                }
                 return;
             }
             "--config" => {
@@ -265,7 +338,7 @@ fn main() {
                     println!("Limit           : {} tokens ({})", cfg.context_limit, human_format(cfg.context_limit));
                     println!("Message         : {}", msg);
                     if cfg.slice_invariants.enabled {
-                        if let Some(hint) = probe_recent_read_invariants_with_template(p, &cfg.slice_invariants.template) {
+                        if let Some(hint) = probe_recent_read_invariants_with_config(p, &cfg.slice_invariants) {
                             println!("Target Invariant: {}", hint);
                         }
                     }
@@ -398,12 +471,14 @@ fn main() {
         }
     };
 
+    let started = Instant::now();
     let ws_root = resolve_workspace_root(&input);
 
     let (base_cfg, _) = load_config(ws_root);
     let cfg = base_cfg.resolve_for_model(input.model_name.as_deref());
     let (used_tokens, _) = probe_transcript_tokens(transcript_path);
     let mut parts = Vec::new();
+    let mut fired_rules: Vec<(&'static str, &'static str)> = Vec::new();
 
     let posture_msg = build_semantic_message(used_tokens, &cfg);
     if !posture_msg.trim().is_empty() {
@@ -419,15 +494,22 @@ fn main() {
             ContextTier::Tight => "[Context Posture: TIGHT]",
             ContextTier::Nominal => "[Context Posture: NOMINAL]",
         };
-        if !has_recent_ephemeral_marker(transcript_path, tier_marker, Some(5)) {
+        let cooldown = if cfg.posture_cooldown_turns == 0 {
+            None
+        } else {
+            Some(cfg.posture_cooldown_turns)
+        };
+        if !has_recent_ephemeral_marker(transcript_path, tier_marker, cooldown) {
             parts.push(posture_msg);
+            fired_rules.push(("context_posture", "inject"));
         }
     }
 
     if cfg.slice_invariants.enabled {
-        if let Some(hint) = probe_recent_read_invariants_with_template(transcript_path, &cfg.slice_invariants.template) {
+        if let Some(hint) = probe_recent_read_invariants_with_config(transcript_path, &cfg.slice_invariants) {
             if !hint.trim().is_empty() {
                 parts.push(hint);
+                fired_rules.push(("slice_invariants", "inject"));
             }
         }
     }
@@ -436,6 +518,7 @@ fn main() {
         if let Some(guard_msg) = probe_recent_reward_hacking(transcript_path, &cfg.anti_reward_hacking) {
             if !guard_msg.trim().is_empty() {
                 parts.push(guard_msg);
+                fired_rules.push(("anti_reward_hacking", "warn"));
             }
         }
     }
@@ -449,6 +532,7 @@ fn main() {
         if let Some(mem_hint) = probe_project_memory_with_config(ws_root, &cfg.memory_radar) {
             if !mem_hint.trim().is_empty() {
                 parts.push(mem_hint);
+                fired_rules.push(("memory_radar", "inject"));
             }
         }
     }
@@ -456,6 +540,11 @@ fn main() {
     if parts.is_empty() {
         emit_empty_response();
         return;
+    }
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    for (rule, action) in fired_rules {
+        record_event(&cfg.telemetry, "PreInvocation", rule, action, elapsed_ms);
     }
 
     emit_hook_message(parts.join(" "));
@@ -761,9 +850,20 @@ mod tests {
     }
 
     #[test]
-    fn test_slice_invariants_real_world_case() {
+    fn test_slice_invariants_denoised_default_and_opt_in() {
         let content = "Showing lines 56-62 of 322\n56:    - Use spatial directional anchors\n57:    - [geo label] is transparent\n58:    - ONLY when a label sits directly on top of a solid line\n59:    - CRITICAL SYNTAX GUARD: NEVER put midway or sloped inside a standalone \\\\node at (...)!\n60:    - Angle Arcs: ALWAYS specify explicit physical units\n61: 3. Language & Character Set Discipline:\n62:    - ALL node labels, annotations ($A$, $B$, \\\\theta)";
-        let inv = SliceInvariants::detect_from_read_output(content).expect("Should detect invariants");
+
+        // Default config is tabs-only: markdown 3-space lists and \\ paths do not trigger noise
+        assert_eq!(SliceInvariants::detect_from_read_output(content), None);
+
+        // Opt-in config still supports odd indents and double backslashes if explicitly enabled
+        let opt_in = SliceInvariantsConfig {
+            detect_odd_indents: true,
+            detect_double_backslashes: true,
+            ..SliceInvariantsConfig::default()
+        };
+        let inv = SliceInvariants::detect_from_read_output_with_config(content, &opt_in)
+            .expect("Should detect invariants when opted in");
         assert_eq!(inv.odd_indents, vec![3]);
         assert!(inv.has_double_backslashes);
         assert!(!inv.has_tabs);
