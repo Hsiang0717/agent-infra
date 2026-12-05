@@ -1,5 +1,6 @@
 {
   "context_limit": 200000,
+  "posture_cooldown_turns": 25,
   "thresholds": {
     "tight": 0.60,
     "critical": 0.85
@@ -17,6 +18,10 @@
   },
   "slice_invariants": {
     "enabled": true,
+    "detect_tabs": true,
+    "detect_odd_indents": false,
+    "detect_double_backslashes": false,
+    "cooldown_turns": 15,
     "template": "[Target Invariant: {details} — match verbatim in edit_file]"
   },
   "task_watchdog": {
@@ -40,6 +45,17 @@
   "verify_closure": {
     "enabled": true,
     "message": "[Verification Gate] Source files were modified ({files}) with no verification command run after the last edit. Run `{hint}` before finishing, or explain concisely why verification is not applicable."
+  },
+  "telemetry": {
+    "enabled": true,
+    "max_file_bytes": 2097152
+  },
+  "safety_guard": {
+    "enabled": true,
+    "block_secret_writes": true,
+    "block_secret_staging": true,
+    "block_force_push_main": true,
+    "ask_destructive_commands": true
   },
   "model_profiles": [
     {

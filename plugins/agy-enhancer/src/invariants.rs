@@ -1,4 +1,4 @@
-use crate::config::{default_slice_invariants_template, MemoryRadarConfig};
+use crate::config::{default_slice_invariants_template, MemoryRadarConfig, SliceInvariantsConfig};
 use crate::posture::{TranscriptStep, CHUNK_SIZE};
 use crate::sanitizer::strip_line_prefix_from_line;
 use std::fs::File;
@@ -28,6 +28,13 @@ impl SliceInvariants {
     }
 
     pub fn detect_from_read_output(content: &str) -> Option<Self> {
+        Self::detect_from_read_output_with_config(content, &SliceInvariantsConfig::default())
+    }
+
+    pub fn detect_from_read_output_with_config(
+        content: &str,
+        cfg: &SliceInvariantsConfig,
+    ) -> Option<Self> {
         let mut odd_indents_set = std::collections::BTreeSet::new();
         let mut has_tabs = false;
         let mut has_double_backslashes = false;
@@ -47,8 +54,10 @@ impl SliceInvariants {
                 if ws_len > 0 {
                     let ws_str: String = file_line.chars().take(ws_len).collect();
                     if ws_str.contains('\t') {
-                        has_tabs = true;
-                    } else if ws_len % 2 != 0 {
+                        if cfg.detect_tabs {
+                            has_tabs = true;
+                        }
+                    } else if cfg.detect_odd_indents && ws_len % 2 != 0 {
                         // Ignore standard C/Rust/JS block doc-comment continuation lines (` * `)
                         let is_block_comment_star = ws_len == 1 && trimmed_start.starts_with('*');
                         if !is_block_comment_star {
@@ -57,8 +66,8 @@ impl SliceInvariants {
                     }
                 }
 
-                // Check for double backslashes in code line (e.g. \\node, \\\\, \\d+)
-                if file_line.contains(r"\\") {
+                // Check for double backslashes in code line (opt-in only; noisy on Windows paths/regexes)
+                if cfg.detect_double_backslashes && file_line.contains(r"\\") {
                     has_double_backslashes = true;
                 }
             }
@@ -103,6 +112,27 @@ impl SliceInvariants {
 }
 
 pub fn probe_recent_read_invariants_with_template(path: &Path, template: &str) -> Option<String> {
+    let cfg = SliceInvariantsConfig {
+        template: template.to_string(),
+        cooldown_turns: 0,
+        ..SliceInvariantsConfig::default()
+    };
+    probe_recent_read_invariants_with_config(path, &cfg)
+}
+
+pub fn probe_recent_read_invariants_with_config(
+    path: &Path,
+    cfg: &SliceInvariantsConfig,
+) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    if cfg.cooldown_turns > 0
+        && has_recent_ephemeral_marker(path, "[Target Invariant:", Some(cfg.cooldown_turns))
+    {
+        return None;
+    }
+
     let mut file = match File::open(path) {
         Ok(f) => f,
         Err(_) => return None,
@@ -155,7 +185,9 @@ pub fn probe_recent_read_invariants_with_template(path: &Path, template: &str) -
                     };
 
                     if content_str.contains("Showing lines ") {
-                        if let Some(inv) = SliceInvariants::detect_from_read_output(content_str) {
+                        if let Some(inv) =
+                            SliceInvariants::detect_from_read_output_with_config(content_str, cfg)
+                        {
                             merged.merge(inv);
                         }
                     }
@@ -171,7 +203,7 @@ pub fn probe_recent_read_invariants_with_template(path: &Path, template: &str) -
     if merged.is_empty() {
         None
     } else {
-        Some(merged.format_hint_with_template(template))
+        Some(merged.format_hint_with_template(&cfg.template))
     }
 }
 

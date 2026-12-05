@@ -93,35 +93,92 @@ try {
                 exit 1
             }
 
-            verifyj 'smoke-enhancer-cli' $exe --help
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $tempTelemetry = Join-Path ([System.IO.Path]::GetTempPath()) "agy-enhancer-smoke-$PID.jsonl"
+            $prevTelemetryEnv = $env:AGY_ENHANCER_TELEMETRY_PATH
+            $env:AGY_ENHANCER_TELEMETRY_PATH = $tempTelemetry
+            try {
+                verifyj 'smoke-enhancer-cli' $exe --help
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            Invoke-Step 'smoke-session-start' {
-                $payload = [PSCustomObject]@{
-                    hookEventName  = 'SessionStart'
-                    workspacePaths = @($repoRoot)
-                } | ConvertTo-Json -Compress
-                $out = $payload | & $exe --session-start
-                if ($LASTEXITCODE -ne 0) { Write-Output $out; exit 1 }
-                $parsed = $out | ConvertFrom-Json
-                if ($null -eq $parsed.injectSteps) { Write-Output "Invalid SessionStart JSON: $out"; exit 1 }
-            }
+                Invoke-Step 'smoke-session-start' {
+                    $payload = [PSCustomObject]@{
+                        hookEventName  = 'SessionStart'
+                        workspacePaths = @($repoRoot)
+                    } | ConvertTo-Json -Compress
+                    $out = $payload | & $exe --session-start
+                    if ($LASTEXITCODE -ne 0) { Write-Output $out; exit 1 }
+                    $parsed = $out | ConvertFrom-Json
+                    if ($null -eq $parsed.injectSteps) { Write-Output "Invalid SessionStart JSON: $out"; exit 1 }
+                }
 
-            Invoke-Step 'smoke-anti-bypass' {
-                $payload = [PSCustomObject]@{
-                    hookEventName  = 'PreToolUse'
-                    workspacePaths = @($repoRoot)
-                    toolCall       = [PSCustomObject]@{
-                        name = 'run_command'
-                        args = [PSCustomObject]@{
-                            CommandLine = 'git commit --no-verify -m "bypass"'
+                Invoke-Step 'smoke-anti-bypass' {
+                    $payload = [PSCustomObject]@{
+                        hookEventName  = 'PreToolUse'
+                        workspacePaths = @($repoRoot)
+                        toolCall       = [PSCustomObject]@{
+                            name = 'run_command'
+                            args = [PSCustomObject]@{
+                                CommandLine = 'git commit --no-verify -m "bypass"'
+                            }
                         }
+                    } | ConvertTo-Json -Depth 5 -Compress
+                    $out = $payload | & $exe --pre-command
+                    if ($LASTEXITCODE -ne 0) { Write-Output $out; exit 1 }
+                    $parsed = $out | ConvertFrom-Json
+                    if ($parsed.decision -ne 'deny') { Write-Output "Expected deny for --no-verify, got: $out"; exit 1 }
+                }
+
+                Invoke-Step 'smoke-safety-guard' {
+                    $denyPayload = [PSCustomObject]@{
+                        hookEventName  = 'PreToolUse'
+                        workspacePaths = @($repoRoot)
+                        toolCall       = [PSCustomObject]@{
+                            name = 'run_command'
+                            args = [PSCustomObject]@{
+                                CommandLine = 'git add .env'
+                            }
+                        }
+                    } | ConvertTo-Json -Depth 5 -Compress
+                    $denyOut = $denyPayload | & $exe --pre-command
+                    if ($LASTEXITCODE -ne 0) { Write-Output $denyOut; exit 1 }
+                    if (($denyOut | ConvertFrom-Json).decision -ne 'deny') {
+                        Write-Output "Expected deny for git add .env, got: $denyOut"; exit 1
                     }
-                } | ConvertTo-Json -Depth 5 -Compress
-                $out = $payload | & $exe --pre-command
-                if ($LASTEXITCODE -ne 0) { Write-Output $out; exit 1 }
-                $parsed = $out | ConvertFrom-Json
-                if ($parsed.decision -ne 'deny') { Write-Output "Expected deny for --no-verify, got: $out"; exit 1 }
+
+                    $askPayload = [PSCustomObject]@{
+                        hookEventName  = 'PreToolUse'
+                        workspacePaths = @($repoRoot)
+                        toolCall       = [PSCustomObject]@{
+                            name = 'run_command'
+                            args = [PSCustomObject]@{
+                                CommandLine = 'git reset --hard HEAD'
+                            }
+                        }
+                    } | ConvertTo-Json -Depth 5 -Compress
+                    $askOut = $askPayload | & $exe --pre-command
+                    if ($LASTEXITCODE -ne 0) { Write-Output $askOut; exit 1 }
+                    if (($askOut | ConvertFrom-Json).decision -ne 'ask') {
+                        Write-Output "Expected ask for git reset --hard, got: $askOut"; exit 1
+                    }
+                }
+
+                Invoke-Step 'smoke-telemetry-stats' {
+                    $statsJson = & $exe --stats 7 --json
+                    if ($LASTEXITCODE -ne 0) { Write-Output $statsJson; exit 1 }
+                    $parsed = $statsJson | ConvertFrom-Json
+                    if ($parsed.total_events -lt 3) {
+                        Write-Output "Expected >=3 recorded smoke telemetry events, got: $statsJson"; exit 1
+                    }
+                }
+            }
+            finally {
+                if ($null -eq $prevTelemetryEnv) {
+                    Remove-Item Env:AGY_ENHANCER_TELEMETRY_PATH -ErrorAction SilentlyContinue
+                }
+                else {
+                    $env:AGY_ENHANCER_TELEMETRY_PATH = $prevTelemetryEnv
+                }
+                Remove-Item -LiteralPath $tempTelemetry -Force -ErrorAction SilentlyContinue
             }
         }
     }

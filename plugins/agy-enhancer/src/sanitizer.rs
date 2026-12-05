@@ -1,5 +1,6 @@
 use std::io::{self, Read};
 use std::path::Path;
+use std::time::Instant;
 
 // ─── PreToolUse CRLF & BOM Auto-Normalizer ───────────────────────────────────
 
@@ -246,6 +247,7 @@ pub(crate) fn sanitize_edits_array(
 }
 
 pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
+    let started = Instant::now();
     if let Some(f) = explicit_file {
         normalize_file_crlf_if_needed(Path::new(f));
         println!("{{\"decision\":\"allow\"}}");
@@ -270,9 +272,32 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
                 .unwrap_or("edit_file");
 
             if let Some(args) = val.get("toolCall").and_then(|tc| tc.get("args")) {
-                // Optional strict-mode anti-reward-hacking gate (default mode is advisory at PreInvocation)
+                let (cfg, _) = crate::config::load_config(workspace_root.map(Path::new));
+
                 if let Some(args_obj) = args.as_object() {
-                    let (cfg, _) = crate::config::load_config(workspace_root.map(Path::new));
+                    // 1. Deterministic delta-only secret write firewall (deny)
+                    if let Some(verdict) = crate::safety::check_edit_secret_writes(
+                        tool_name,
+                        args_obj,
+                        &cfg.safety_guard,
+                    ) {
+                        let elapsed_ms = started.elapsed().as_millis() as u64;
+                        crate::telemetry::record_event(
+                            &cfg.telemetry,
+                            "PreToolUse",
+                            verdict.rule,
+                            verdict.decision,
+                            elapsed_ms,
+                        );
+                        let resp = serde_json::json!({
+                            "decision": verdict.decision,
+                            "reason": verdict.reason
+                        });
+                        println!("{}", resp);
+                        return;
+                    }
+
+                    // 2. Optional strict-mode anti-reward-hacking gate (default mode is advisory at PreInvocation)
                     if cfg.anti_reward_hacking.enabled
                         && cfg.anti_reward_hacking.mode.eq_ignore_ascii_case("strict")
                     {
@@ -281,6 +306,14 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
                             args_obj,
                             &cfg.anti_reward_hacking,
                         ) {
+                            let elapsed_ms = started.elapsed().as_millis() as u64;
+                            crate::telemetry::record_event(
+                                &cfg.telemetry,
+                                "PreToolUse",
+                                "anti_reward_hacking",
+                                "deny",
+                                elapsed_ms,
+                            );
                             let resp = serde_json::json!({
                                 "decision": "deny",
                                 "reason": crate::verification::format_reward_hack_warning(&finding)
@@ -315,6 +348,14 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
                     if let Ok(content) = std::fs::read_to_string(&full_path) {
                         if let Some(edits) = args.get("Edits").and_then(|v| v.as_array()) {
                             if let Some(cleaned_edits) = sanitize_edits_array(edits, &content) {
+                                let elapsed_ms = started.elapsed().as_millis() as u64;
+                                crate::telemetry::record_event(
+                                    &cfg.telemetry,
+                                    "PreToolUse",
+                                    "sanitizer",
+                                    "rewrite",
+                                    elapsed_ms,
+                                );
                                 let mut overwrite = serde_json::Map::new();
                                 overwrite.insert(
                                     "Edits".to_string(),
@@ -333,6 +374,14 @@ pub(crate) fn handle_pre_edit_hook(explicit_file: Option<&str>) {
 
                             if let Some(target) = target_opt {
                                 if let Some(cleaned_target) = sanitize_edit_target(target, &content) {
+                                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                                    crate::telemetry::record_event(
+                                        &cfg.telemetry,
+                                        "PreToolUse",
+                                        "sanitizer",
+                                        "rewrite",
+                                        elapsed_ms,
+                                    );
                                     let mut overwrite = serde_json::Map::new();
                                     overwrite.insert("Target".to_string(), serde_json::Value::String(cleaned_target));
 
