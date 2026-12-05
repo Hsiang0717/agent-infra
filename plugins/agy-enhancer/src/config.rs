@@ -69,6 +69,27 @@ pub fn default_slice_invariants_template() -> String {
     "[Target Invariant: {details} — match verbatim in edit_file]".to_string()
 }
 
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct TaskWatchdogConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_task_watchdog_message")]
+    pub message: String,
+}
+
+impl Default for TaskWatchdogConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            message: default_task_watchdog_message(),
+        }
+    }
+}
+
+pub fn default_task_watchdog_message() -> String {
+    "[Task Watchdog] {trigger}{tasks}. Before going idle: if follow-up monitoring is needed, call `schedule` (with DurationSeconds and TimerCondition) or verify via `manage_task`; if this task is an intentional daemon or needs no further tracking, confirm and finish.".to_string()
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
 pub struct PartialThresholdConfig {
     #[serde(default)]
@@ -113,6 +134,8 @@ pub struct MonitorConfig {
     #[serde(default)]
     pub slice_invariants: SliceInvariantsConfig,
     #[serde(default)]
+    pub task_watchdog: TaskWatchdogConfig,
+    #[serde(default)]
     pub model_profiles: Vec<ModelProfileConfig>,
 }
 
@@ -124,6 +147,7 @@ impl Default for MonitorConfig {
             messages: MessagesConfig::default(),
             memory_radar: MemoryRadarConfig::default(),
             slice_invariants: SliceInvariantsConfig::default(),
+            task_watchdog: TaskWatchdogConfig::default(),
             model_profiles: Vec::new(),
         }
     }

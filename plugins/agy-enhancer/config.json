@@ -19,6 +19,10 @@
     "enabled": true,
     "template": "[Target Invariant: {details} — match verbatim in edit_file]"
   },
+  "task_watchdog": {
+    "enabled": true,
+    "message": "[Task Watchdog] {trigger}{tasks}. Before going idle: if follow-up monitoring is needed, call `schedule` (with DurationSeconds and TimerCondition) or verify via `manage_task`; if this task is an intentional daemon or needs no further tracking, confirm and finish."
+  },
   "model_profiles": [
     {
       "match_pattern": "orchestrator",

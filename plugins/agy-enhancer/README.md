@@ -13,6 +13,7 @@
   * `SessionStart` (`--session-start`)：於對話開局以官方 `systemMessage` 格式單次喚醒 `[Project Memory]`，避免長對話跨越 64KB 視窗重複刷屏。
   * `PreInvocation`：反向解析 Transcript，以 `systemMessage` 注入 `[Context Posture]` 與 `[Target Invariant]`（並僅於新會話首輪 `initialNumSteps <= 2 && invocationNum <= 1` 保留舊配置回退）。
   * `PreToolUse` (`edit_file`)：CRLF 實體正規化、行號前綴過濾、空行容錯與 `overwrite` 參數修復（同時支援單區塊 `Target`/`Replacement` 與 `1.5.22+` 多區塊 `Edits` 陣列）。
+  * `Stop` (`--stop`)：背景任務睡前安檢（Task Watchdog），僅在 `NO_TOOL_CALL`、`fullyIdle == false` 且 `continuationActive == false` 時反向掃描本回合 Transcript，精準攔截未設 `schedule` / `NotificationTimeoutSeconds` 即休眠的失聯風險（不碰 `PreToolUse` 權限、對日常短指令零延遲）。
 
 ---
 
@@ -44,6 +45,11 @@
      - **行號前綴自動剝除**：自動清除模型意外複製的 `12: ` 檢視行號。
      - **空白行容錯比對**：消除空行差異導致的比對失敗。
      - **參數重寫覆蓋（`overwrite`）**：直接在工具調用前修正單區塊 `Target`/`Replacement` 或 `1.5.22+` 多區塊 `Edits` 陣列，拯救潛在失敗。
+5. **Task Watchdog（`Stop` Hook 精準背景任務睡前安檢）**：
+   * 掛載於 `Stop` Hook（僅在 Turn 準備結束時執行，對平常工具呼叫零延遲、零權限副作用）。
+   * 採四層防誤觸閘門：`terminationReason == "NO_TOOL_CALL"`、`fullyIdle == false`、`continuationActive == false`（每回合最多攔一次，杜絕死循環），再掃描當前 Turn 的 Transcript：
+     - **自動放行**：已設 `schedule`、剛啟動含 `NotificationTimeoutSeconds` 的指令、刻意 `IsDaemon: true`、啟動 Subagent/Workflow、已 `kill` 該任務，或僅為無關問答回合。
+     - **精準攔截（`decision: "continue"`）**：`manage_task(status/list)` 看到 `RUNNING` 卻未掛 `schedule`、啟動非 Daemon 背景指令漏設 `NotificationTimeoutSeconds` 且未排程，或被計時/超時通知喚醒後未重設下一次檢查點。
 
 ---
 
@@ -112,6 +118,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 # 探測 Transcript 與代碼不變量（可選帶入模型名稱）
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --probe "C:\path\to\transcript.jsonl"
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --probe "C:\path\to\transcript.jsonl" "Gemini 4 Hydrogen"
+
+# 模擬 Stop Task Watchdog 判定（假設 fullyIdle=false）
+.\plugins\agy-enhancer\bin\agy-enhancer.exe --probe-stop "C:\path\to\transcript.jsonl"
 
 # 探測專案 Memory 狀態
 .\plugins\agy-enhancer\bin\agy-enhancer.exe --memory "."

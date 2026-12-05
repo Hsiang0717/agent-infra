@@ -2,11 +2,13 @@ mod config;
 mod invariants;
 mod posture;
 mod sanitizer;
+mod watchdog;
 
 pub use config::*;
 pub use invariants::*;
 pub use posture::*;
 pub use sanitizer::*;
+pub use watchdog::*;
 
 use serde::{Deserialize, Serialize};
 use std::env;
@@ -107,11 +109,38 @@ fn handle_session_start(input: &HookInput) {
     emit_empty_response();
 }
 
+fn handle_stop_hook(raw_cleaned: &str) {
+    let input: StopHookInput = match serde_json::from_str(raw_cleaned) {
+        Ok(inp) => inp,
+        Err(_) => {
+            println!("{{\"decision\":\"allow\"}}");
+            return;
+        }
+    };
+
+    let ws_root = input
+        .workspace_paths
+        .as_ref()
+        .and_then(|v| v.first())
+        .filter(|s| !s.is_empty())
+        .map(Path::new)
+        .or_else(|| input.cwd.as_deref().filter(|s| !s.is_empty()).map(Path::new));
+
+    let (base_cfg, _) = load_config(ws_root);
+    let (output, _) = evaluate_stop_hook(&input, &base_cfg.task_watchdog);
+    if let Ok(json_str) = serde_json::to_string(&output) {
+        println!("{}", json_str);
+    } else {
+        println!("{{\"decision\":\"allow\"}}");
+    }
+}
+
 // ─── Main Entry Point ────────────────────────────────────────────────────────
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mut force_session_start = false;
+    let mut force_stop = false;
 
     if args.len() > 1 {
         let cmd = &args[1];
@@ -119,25 +148,30 @@ fn main() {
             "--session-start" => {
                 force_session_start = true;
             }
+            "--stop" => {
+                force_stop = true;
+            }
             "--pre-edit" => {
                 handle_pre_edit_hook(args.get(2).map(|s| s.as_str()));
                 return;
             }
             "--help" | "-h" => {
-                println!("agy-enhancer v0.3.1 (Agent-Native Runtime Enhancer Core)");
+                println!("agy-enhancer v0.3.2 (Agent-Native Runtime Enhancer Core)");
                 println!("Usage:");
                 println!("  agy-enhancer                   Run as PreInvocation hook (reads stdin)");
                 println!("  agy-enhancer --session-start   Run as SessionStart hook (reads stdin, emits memory radar once)");
+                println!("  agy-enhancer --stop            Run as Stop hook (reads stdin, guards unmonitored background tasks)");
                 println!("  agy-enhancer --pre-edit        Run as PreToolUse edit_file auto-sanitizer/normalizer");
                 println!("  agy-enhancer --config          Print currently resolved configuration");
                 println!("  agy-enhancer --probe <file> [model]   Probe token counts and invariants from transcript file");
+                println!("  agy-enhancer --probe-stop <file>      Simulate Stop watchdog verdict (fullyIdle=false) on transcript");
                 println!("  agy-enhancer --simulate <num> [model] Simulate semantic message for token count");
                 println!("  agy-enhancer --memory [dir]    Inspect project epistemic memory radar");
                 println!("  agy-enhancer --version         Show version");
                 return;
             }
             "--version" | "-v" => {
-                println!("agy-enhancer 0.3.1");
+                println!("agy-enhancer 0.3.2");
                 return;
             }
             "--config" => {
@@ -172,6 +206,28 @@ fn main() {
                     }
                 } else {
                     eprintln!("Error: missing transcript path for --probe");
+                }
+                return;
+            }
+            "--probe-stop" => {
+                if let Some(path_str) = args.get(2) {
+                    let (cfg, _) = load_config(None);
+                    let sim_input = StopHookInput {
+                        transcript_path: Some(path_str.clone()),
+                        termination_reason: Some("NO_TOOL_CALL".to_string()),
+                        fully_idle: Some(false),
+                        continuation_active: Some(false),
+                        ..Default::default()
+                    };
+                    let (output, verdict) = evaluate_stop_hook(&sim_input, &cfg.task_watchdog);
+                    println!("Transcript Path : {}", path_str);
+                    println!("Watchdog Enabled: {}", cfg.task_watchdog.enabled);
+                    println!("Verdict         : {:?}", verdict);
+                    if let Ok(json) = serde_json::to_string_pretty(&output) {
+                        println!("Hook Output     :\n{}", json);
+                    }
+                } else {
+                    eprintln!("Error: missing transcript path for --probe-stop");
                 }
                 return;
             }
@@ -214,13 +270,26 @@ fn main() {
     // Standard Hook Execution via Stdin
     let mut raw_stdin = String::new();
     if io::stdin().read_to_string(&mut raw_stdin).is_err() {
-        emit_empty_response();
+        if force_stop {
+            println!("{{\"decision\":\"allow\"}}");
+        } else {
+            emit_empty_response();
+        }
         return;
     }
 
     let cleaned = raw_stdin.trim().trim_start_matches('\u{feff}');
     if cleaned.is_empty() {
-        emit_empty_response();
+        if force_stop {
+            println!("{{\"decision\":\"allow\"}}");
+        } else {
+            emit_empty_response();
+        }
+        return;
+    }
+
+    if force_stop {
+        handle_stop_hook(cleaned);
         return;
     }
 
@@ -231,6 +300,11 @@ fn main() {
             return;
         }
     };
+
+    if input.hook_event_name.as_deref() == Some("Stop") {
+        handle_stop_hook(cleaned);
+        return;
+    }
 
     if force_session_start || input.hook_event_name.as_deref() == Some("SessionStart") {
         handle_session_start(&input);
