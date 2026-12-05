@@ -25,6 +25,13 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bin\\agy-enhancer.exe --stop",
+        "timeout": 5
+      }
     ]
   }
 }
