@@ -1,0 +1,24 @@
+version: '3'
+
+# Unified AAEP Verification Harness for agent-infra
+# Entrypoints: task verify:fast | task verify:scope -- <target> | task verify:full | task verify:smoke
+tasks:
+  verify:fast:
+    desc: "Fast inner-loop check (<10s): Rust clippy + unit tests + PowerShell syntax check"
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Mode fast
+
+  verify:scope:
+    desc: "Scoped Rust test execution: task verify:scope -- <test_filter>"
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Mode scope -Target "{{.CLI_ARGS}}"
+
+  verify:full:
+    desc: "Full pre-commit gate: strict clippy (-D warnings), all tests, JSON & PowerShell validation"
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Mode full
+
+  verify:smoke:
+    desc: "Ground-truth smoke probe: live agy-enhancer binary CLI & hook contract checks"
+    cmds:
+      - pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Mode smoke
