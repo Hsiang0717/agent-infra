@@ -15,6 +15,8 @@
 | **jq** | `jq` | `jqlang.jq` | 結構化 JSON 串流過濾 |
 | **uv** | `uv` | `astral-sh.uv` | 極速 Python 執行器與依賴管理 |
 | **Git** | `git` | `Git.Git` | 版本控制第一公民 |
+| **Task** *(選配)* | `task` | `Task.Task` | 多語言專案統一驗證入口（`Taskfile.yml`） |
+| **ast-grep** *(選配)* | `ast-grep` | `ast-grep.ast-grep` | AST 結構規則與自訂 Remediation Lint |
 
 ### 🚀 一鍵安裝指令 (複製即可在 PowerShell 執行)：
 
@@ -45,14 +47,16 @@ winget install --id BurntSushi.ripgrep.MSVC sharkdp.fd jqlang.jq astral-sh.uv --
 * `rg -n [pattern] [path]`：程式碼檢索（比轉成 JSON 節省 40% Token）。
 * `git status -s`：極簡版控狀態清單（比 JSON 化更精簡且零錯誤）。
 
-### B. Agent-Native 專屬 Helper (防爆、複合、降級)
+### B. Agent-Native 專屬 Helper (防爆、複合、低噪音驗證)
 * `outline <file>`：提取結構大綱（高速多語言語法索引，輸出格式嚴格對齊原生 `read_file` 之 `"{Line}: {Content}"`）。
 * `lsj [path]`：目錄壓縮清單，回傳標準 JSON Array (`[{"n":"file.ts","t":"f","b":1024}]`)。
 * `topj [count] [path]`：大檔案雷達，事前規模感知防範讀檔 Token 爆炸。
+* `verifyj <label> <cmd...>`：低噪音驗證包裝器（`v1.1.0` 新增）——成功時僅回傳單行 JSON (`{"ok":true,"label":"...","ms":123}`)；失敗時剝除 ANSI 色碼、截取關鍵錯誤摘要並保留完整 log 檔路徑，同時嚴格保留 `$LASTEXITCODE`。（註：若指令含裸 `--`，請以 ScriptBlock 呼叫，例如 `verifyj 'clippy' { cargo clippy -- -D warnings }`）。
 * `pingj [url]`：本機 HTTP 伺服器探針，回傳 `{"ok":true,"code":200}`，防範 HTML 頁面噴發。
 * `portj <port>`：複合查詢 Port 狀態、PID 與對應 Process 名稱。
 * `psj [name] [top]`：依記憶體佔用排序之 Process 壓縮清單。
 * `killp <target>`：靜默強制刪除程序（支援 PID 或名稱）。
+* `start-gui <path> [args] [workdir]`：將互動式桌面 GUI 應用啟動至使用者作用中桌面（`WinSta0\Default`），避免 Windows 背景 Session 隔離。
 
 ---
 
@@ -76,8 +80,8 @@ winget install --id BurntSushi.ripgrep.MSVC sharkdp.fd jqlang.jq astral-sh.uv --
 ### 方案 B：正式 PowerShell 模組化（未來跨機器/封裝發布方案）
 若未來需將本套件打包給團隊多台電腦或透過 winget / scoop / PSGallery 發布，標準做法為封裝為本機模組：
 1. 本專案已提供對應清單與腳本：
-   - 模組定義：[`AgentHelpers.psd1`](file:///C:/Users/Administrator/Desktop/skill開發/agent-infra/profile/AgentHelpers.psd1) + [`AgentHelpers.psm1`](file:///C:/Users/Administrator/Desktop/skill開發/agent-infra/profile/AgentHelpers.psm1)
-   - 模組安裝腳本：[`install-module.ps1`](file:///C:/Users/Administrator/Desktop/skill開發/agent-infra/profile/install-module.ps1)
+   - 模組定義：[AgentHelpers.psd1](AgentHelpers.psd1) + [AgentHelpers.psm1](AgentHelpers.psm1)
+   - 模組安裝腳本：[install-module.ps1](install-module.ps1)
 2. 執行方式：
    ```powershell
    # 建立 Junction/Symlink 連結（開發者推薦：零拷貝、同步即時生效、免改 $PROFILE）
