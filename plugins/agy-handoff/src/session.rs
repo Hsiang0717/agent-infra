@@ -126,7 +126,7 @@ pub fn resolve_session_id(explicit: Option<String>) -> Result<SessionResolution,
                 }
             }
 
-            candidates.sort_by(|a, b| b.1.cmp(&a.1));
+            candidates.sort_by_key(|b| std::cmp::Reverse(b.1));
             if let Some((newest_id, _)) = candidates.first() {
                 return Ok(SessionResolution {
                     session_id: newest_id.clone(),
@@ -145,14 +145,12 @@ fn read_history_entries(path: &Path) -> std::io::Result<Vec<HistoryEntry>> {
     let reader = BufReader::new(file);
     let mut entries = Vec::new();
 
-    for line in reader.lines() {
-        if let Ok(l) = line {
-            if l.trim().is_empty() {
-                continue;
-            }
-            if let Ok(entry) = serde_json::from_str::<HistoryEntry>(&l) {
-                entries.push(entry);
-            }
+    for l in reader.lines().map_while(Result::ok) {
+        if l.trim().is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<HistoryEntry>(&l) {
+            entries.push(entry);
         }
     }
 

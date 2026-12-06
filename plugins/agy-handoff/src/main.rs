@@ -1,5 +1,6 @@
 mod clipboard;
 mod session;
+mod storage;
 mod transcript;
 
 use std::io::{self, Read};
@@ -21,7 +22,12 @@ MODES:
     --stdin                 Read text from standard input and write to clipboard.
                             Example: cat memo.md | agy-handoff --stdin
 
+    --last, --restore       Restore the latest saved handoff file back to the clipboard.
+
 OPTIONS:
+    --save                  Also persist the handoff text to ~/.gemini/antigravity-cli/handoffs/
+                            (only applies to --stdin and --set; manual default mode never writes files).
+    --project <NAME>        Optional project label used in the saved filename (defaults to CWD name).
     --session, -s <ID>      Specify an explicit session ID instead of auto-locating.
     --print, -p             Print the content to stdout in addition to clipboard.
     --help, -h              Show this help message.
@@ -34,7 +40,10 @@ fn main() {
 
     let mut explicit_session: Option<String> = None;
     let mut explicit_text: Option<String> = None;
+    let mut explicit_project: Option<String> = None;
     let mut read_stdin = false;
+    let mut save_to_disk = false;
+    let mut restore_last = false;
     let mut print_stdout = false;
 
     let mut i = 1;
@@ -62,8 +71,23 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            "--project" => {
+                if i + 1 < args.len() {
+                    explicit_project = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --project requires a name argument.");
+                    std::process::exit(1);
+                }
+            }
             "--stdin" => {
                 read_stdin = true;
+            }
+            "--save" => {
+                save_to_disk = true;
+            }
+            "--last" | "--restore" => {
+                restore_last = true;
             }
             "--print" | "-p" => {
                 print_stdout = true;
@@ -77,6 +101,34 @@ fn main() {
         i += 1;
     }
 
+    // Branch 0: Restore latest saved handoff to clipboard
+    if restore_last {
+        let app_data_dir = session::get_app_data_dir();
+        let (path, content) = match storage::load_latest_handoff(&app_data_dir) {
+            Ok(res) => res,
+            Err(e) => {
+                eprintln!("Error: {}", e);
+                std::process::exit(1);
+            }
+        };
+
+        if let Err(e) = clipboard::copy_to_clipboard(&content) {
+            eprintln!("Error copying to clipboard: {}", e);
+            std::process::exit(1);
+        }
+
+        if print_stdout {
+            print!("{}", content);
+        }
+
+        println!(
+            "✓ [agy-handoff] Restored latest handoff to clipboard ({} chars)\n  Source: {}",
+            content.chars().count(),
+            path.display()
+        );
+        return;
+    }
+
     // Branch 1: Stdin input
     if read_stdin {
         let mut buffer = String::new();
@@ -85,8 +137,25 @@ fn main() {
             std::process::exit(1);
         }
 
+        let saved = if save_to_disk {
+            let app_data_dir = session::get_app_data_dir();
+            let project = explicit_project.or_else(storage::infer_project_name_from_cwd);
+            match storage::save_handoff(&app_data_dir, &buffer, project.as_deref()) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    eprintln!("Error saving handoff file: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            None
+        };
+
         if let Err(e) = clipboard::copy_to_clipboard(&buffer) {
             eprintln!("Error copying to clipboard: {}", e);
+            if let Some(ref s) = saved {
+                eprintln!("  Saved copy is still available at: {}", s.archive_path.display());
+            }
             std::process::exit(1);
         }
 
@@ -98,13 +167,34 @@ fn main() {
             "✓ [agy-handoff] Copied stdin text to clipboard ({} chars)",
             buffer.chars().count()
         );
+        if let Some(s) = saved {
+            println!("  Saved:  {}", s.archive_path.display());
+            println!("  Latest: {}", s.latest_path.display());
+        }
         return;
     }
 
     // Branch 2: Explicit text provided via --set
     if let Some(text) = explicit_text {
+        let saved = if save_to_disk {
+            let app_data_dir = session::get_app_data_dir();
+            let project = explicit_project.or_else(storage::infer_project_name_from_cwd);
+            match storage::save_handoff(&app_data_dir, &text, project.as_deref()) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    eprintln!("Error saving handoff file: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            None
+        };
+
         if let Err(e) = clipboard::copy_to_clipboard(&text) {
             eprintln!("Error copying to clipboard: {}", e);
+            if let Some(ref s) = saved {
+                eprintln!("  Saved copy is still available at: {}", s.archive_path.display());
+            }
             std::process::exit(1);
         }
 
@@ -116,6 +206,10 @@ fn main() {
             "✓ [agy-handoff] Copied provided text to clipboard ({} chars)",
             text.chars().count()
         );
+        if let Some(s) = saved {
+            println!("  Saved:  {}", s.archive_path.display());
+            println!("  Latest: {}", s.latest_path.display());
+        }
         return;
     }
 

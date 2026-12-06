@@ -45,11 +45,9 @@ pub fn get_last_planner_response(
     let reader = BufReader::new(file);
 
     let mut lines = Vec::new();
-    for line in reader.lines() {
-        if let Ok(l) = line {
-            if !l.trim().is_empty() {
-                lines.push(l);
-            }
+    for l in reader.lines().map_while(Result::ok) {
+        if !l.trim().is_empty() {
+            lines.push(l);
         }
     }
 
@@ -110,16 +108,14 @@ fn fetch_from_full_transcript(full_path: &PathBuf, target_step_index: u64) -> Re
         .map_err(|e| format!("Failed to open {}: {}", full_path.display(), e))?;
     let reader = BufReader::new(file);
 
-    for line in reader.lines() {
-        if let Ok(l) = line {
-            if l.trim().is_empty() {
-                continue;
-            }
-            if let Ok(step) = serde_json::from_str::<TranscriptStep>(&l) {
-                if step.step_index == Some(target_step_index) {
-                    if let Some(c) = step.content {
-                        return Ok(c);
-                    }
+    for l in reader.lines().map_while(Result::ok) {
+        if l.trim().is_empty() {
+            continue;
+        }
+        if let Ok(step) = serde_json::from_str::<TranscriptStep>(&l) {
+            if step.step_index == Some(target_step_index) {
+                if let Some(c) = step.content {
+                    return Ok(c);
                 }
             }
         }

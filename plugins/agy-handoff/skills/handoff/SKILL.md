@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Synthesizes and packages the current session trajectory into a high-density handoff prompt and writes it to the system clipboard for seamless session continuation.
+description: Synthesizes and packages the current session trajectory into a high-density handoff prompt, writes it to the system clipboard, and saves a durable copy under ~/.gemini/antigravity-cli/handoffs/ for seamless session continuation.
 ---
 
 # Session Handoff Skill (`/handoff`)
@@ -25,10 +25,11 @@ Execute this skill when the user invokes `/handoff` or requests handing off the 
    - **Files & Line Ranges to Read First**: Concrete file paths with exact line coordinates (e.g. `src/session.rs (L45-L90)`) and what to inspect in each, enabling zero-search startup.
    - **Immediate Next Action**: The exact first command to run or specific function/line range to modify upon starting the new session.
 
-3. **Write to System Clipboard (UTF-8 & Single-Quoted Here-String)**:
-   Always enforce UTF-8 pipe encoding and wrap the payload in a **single-quoted Here-String (`@' ... '@`)** piped into `handoff --stdin` (or `agy-handoff --stdin`).
+3. **Write to System Clipboard & Persist Durable Copy (UTF-8 & Single-Quoted Here-String)**:
+   Always enforce UTF-8 pipe encoding and wrap the payload in a **single-quoted Here-String (`@' ... '@`)** piped into `handoff --stdin --save` (or `agy-handoff --stdin --save`).
+   - `--save` writes both a timestamped archive (`~/.gemini/antigravity-cli/handoffs/<UTC>_<project>.md`, auto-pruned to the latest 20 files) and `latest.md` without polluting the project Git working tree, so accidentally overwriting the clipboard never loses the handoff.
    - **CRITICAL**: Never use double-quoted `@" ... "@`, which silently expands and corrupts `$variables` and `$(...)` subexpressions inside code snippets.
-   - *Tip*: If the user only asks to copy the latest raw assistant reply verbatim without synthesizing a handoff, run `handoff` with no arguments (extracts the last `PLANNER_RESPONSE` directly from `transcript.jsonl`).
+   - *Tip*: Manual `handoff` with no arguments still copies only the latest raw `PLANNER_RESPONSE` to the clipboard without creating a file. If the clipboard is ever overwritten after `/handoff`, the user can run `handoff --last` to restore `latest.md` to the clipboard.
 
    ```powershell
    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -54,12 +55,12 @@ Execute this skill when the user invokes `/handoff` or requests handing off the 
    ## 5. Immediate Next Steps
    1. <Exact first command or surgical edit to execute immediately>
    2. <Subsequent verification step>
-   '@ | handoff --stdin
+   '@ | handoff --stdin --save
    ```
 
 4. **Response Protocol (Strict Context Protection)**:
-   - **NEVER output the full handoff prompt in the chat response.** The content is already in the clipboard; printing it in chat bloats and pollutes the context window.
+   - **NEVER output the full handoff prompt in the chat response.** The content is already in the clipboard and saved on disk; printing it in chat bloats and pollutes the context window.
    - Output only a concise confirmation (2 to 3 sentences):
-     - Confirmation that the handoff prompt has been written to the system clipboard (including character count from CLI output).
+     - Confirmation that the handoff prompt has been written to the system clipboard (including character count) and saved to the file path reported by `handoff --stdin --save` (as a clickable `file://` link).
      - A brief 1-sentence summary of the Git branch/WIP state and immediate next step.
-     - A reminder advising the user to paste directly (`Ctrl+V`) into the new session.
+     - A reminder advising the user to paste directly (`Ctrl+V`) into the new session (or run `handoff --last` to re-copy if overwritten).
