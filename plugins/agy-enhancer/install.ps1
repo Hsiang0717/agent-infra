@@ -2,7 +2,10 @@
 param(
     [switch]$Build,
     [switch]$Global,
-    [switch]$SetupHelpers
+    [switch]$SetupHelpers,
+    [ValidatePattern('^\d+(?:\.\d+)?(?:[KkMm%])?$')]
+    [string]$AutoCompactOverride = '400K',
+    [switch]$SkipAutoCompactEnv
 )
 
 $ErrorActionPreference = 'Stop'
@@ -149,6 +152,29 @@ if ($Global) {
             }
         }
         Write-Host "[Global] Successfully deployed plugin globally to: $globalPluginDir" -ForegroundColor Green
+    }
+
+    # 3b. 非破壞式設定 AGY_CLI_AUTO_COMPACT_OVERRIDE（對齊 AAEP model_profiles 水位）
+    if (-not $SkipAutoCompactEnv) {
+        $envVarName = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
+        $existingAutoCompact = [Environment]::GetEnvironmentVariable($envVarName, 'User')
+        $explicitOverride = $PSBoundParameters.ContainsKey('AutoCompactOverride')
+
+        if ($explicitOverride -or [string]::IsNullOrWhiteSpace($existingAutoCompact)) {
+            $targetValue = $AutoCompactOverride.Trim()
+            if ($PSCmdlet.ShouldProcess("User env:$envVarName", "Set $envVarName=$targetValue")) {
+                [Environment]::SetEnvironmentVariable($envVarName, $targetValue, 'User')
+                if ($explicitOverride) {
+                    Write-Host "[Global] Set $envVarName=$targetValue (User env; restart terminal/agy to apply)" -ForegroundColor Cyan
+                }
+                else {
+                    Write-Host "[Global] Set default $envVarName=$targetValue (User env; restart terminal/agy to apply)" -ForegroundColor Cyan
+                }
+            }
+        }
+        else {
+            Write-Host "[Global] Preserving existing $envVarName=$existingAutoCompact (pass -AutoCompactOverride <val> to change)" -ForegroundColor DarkGray
+        }
     }
 }
 

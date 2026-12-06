@@ -56,6 +56,7 @@ try {
     }
 
     $enhancerManifest = 'plugins/agy-enhancer/Cargo.toml'
+    $handoffManifest = 'plugins/agy-handoff/Cargo.toml'
 
     switch ($Mode) {
         'fast' {
@@ -63,6 +64,12 @@ try {
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             verifyj 'enhancer-tests' cargo test --manifest-path $enhancerManifest -q
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            verifyj 'handoff-clippy' cargo clippy --manifest-path $handoffManifest --all-targets
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            verifyj 'handoff-tests' cargo test --manifest-path $handoffManifest -q
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             Invoke-Step 'pwsh-syntax' { Test-PowerShellSyntax }
@@ -81,6 +88,13 @@ try {
             }
 
             verifyj 'enhancer-tests' cargo test --manifest-path $enhancerManifest -q
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            Invoke-Step 'handoff-clippy-strict' {
+                cargo clippy --manifest-path $handoffManifest --all-targets -- -D warnings
+            }
+
+            verifyj 'handoff-tests' cargo test --manifest-path $handoffManifest -q
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             Invoke-Step 'json-manifests' { Test-JsonManifests }

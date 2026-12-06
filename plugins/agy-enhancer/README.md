@@ -63,8 +63,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 # 3. 執行黑箱煙霧測試（SessionStart / Anti-Bypass / Safety Guard / Telemetry Stats）
 task verify:smoke
 
-# 4. 全域安裝（同步 binary、rules、skills、自動合併新 config 區段並安裝 AgentHelpers 模組）
+# 4. 全域安裝（同步 binary、rules、skills、自動合併新 config 區段、安裝 AgentHelpers 模組，並非破壞式設定預設 AGY_CLI_AUTO_COMPACT_OVERRIDE=400K）
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1 -Global
+#    （選配覆寫自動壓縮閾值：-AutoCompactOverride 250K；或略過環境變數設定：-SkipAutoCompactEnv）
 ```
 
 ---
