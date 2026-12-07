@@ -53,11 +53,11 @@ fn default_telemetry_max_bytes() -> u64 {
 }
 
 fn default_memory_active_template() -> String {
-    "[Project Memory: active (.agents/memory/pitfalls.md - {count} entries; query via rg)]".to_string()
+    "[Project Memory: active (.agents/memory/pitfalls.md - {count} entries; query via rg, never dump full file)]".to_string()
 }
 
 fn default_memory_files_template() -> String {
-    "[Project Memory: active (.agents/memory/ - {count} files; query via rg)]".to_string()
+    "[Project Memory: active (.agents/memory/ - {count} files; query via rg, never dump full files)]".to_string()
 }
 
 fn default_memory_ready_template() -> String {

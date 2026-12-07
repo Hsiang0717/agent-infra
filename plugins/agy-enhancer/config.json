@@ -12,8 +12,8 @@
   },
   "memory_radar": {
     "enabled": true,
-    "active_template": "[Project Memory: active (.agents/memory/pitfalls.md - {count} entries; query via rg)]",
-    "files_template": "[Project Memory: active (.agents/memory/ - {count} files; query via rg)]",
+    "active_template": "[Project Memory: active (.agents/memory/pitfalls.md - {count} entries; query via rg, never dump full file)]",
+    "files_template": "[Project Memory: active (.agents/memory/ - {count} files; query via rg, never dump full files)]",
     "ready_template": "[Project Memory: ready (.agents/memory/pitfalls.md; distill non-obvious traps)]"
   },
   "slice_invariants": {

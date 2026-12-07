@@ -998,9 +998,23 @@ mod tests {
         let hint_ready = probe_project_memory(Some(&temp_dir)).expect("Should return ready hint");
         assert!(hint_ready.contains("Project Memory: ready"));
 
-        // Case 3: pitfalls.md exists with 2 entries
+        // Case 2b: pitfalls.md has only Format template line -> still ready, NOT 1 entry
         let pitfalls = mem_dir.join("pitfalls.md");
-        std::fs::write(&pitfalls, "# Pitfalls\n\n- [Windows]: CRLF issue ➔ Normalize file\n- [Git]: Avoid rebase -i ➔ Soft reset\n").unwrap();
+        std::fs::write(
+            &pitfalls,
+            "# Pitfalls\n\n## Format:\n- **`[Tag/Domain]`**: Summary ➔ Fix (`YYYY-MM-DD`).\n\n## Verified Traps\n",
+        )
+        .unwrap();
+        let hint_template_only =
+            probe_project_memory(Some(&temp_dir)).expect("Should return ready hint for template-only file");
+        assert!(hint_template_only.contains("Project Memory: ready"));
+
+        // Case 3: pitfalls.md exists with Format example + 2 real entries -> counts 2, NOT 3
+        std::fs::write(
+            &pitfalls,
+            "# Pitfalls\n\n## Format:\n- **`[Tag/Domain]`**: Summary ➔ Fix (`YYYY-MM-DD`).\n\n## Verified Traps\n\n- [Windows]: CRLF issue ➔ Normalize file\n- [Git]: Avoid rebase -i ➔ Soft reset\n",
+        )
+        .unwrap();
         let hint_active = probe_project_memory(Some(&temp_dir)).expect("Should return active hint");
         assert!(hint_active.contains("Project Memory: active"));
         assert!(hint_active.contains("2 entries"));
