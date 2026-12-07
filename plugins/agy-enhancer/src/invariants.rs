@@ -209,7 +209,7 @@ pub fn probe_recent_read_invariants_with_config(
 
 /// Extracts text from an injected step's `content` field across both legacy string
 /// (`EPHEMERAL_MESSAGE`) and structured (`SYSTEM_MESSAGE`) transcript representations.
-fn extract_step_text(content: Option<&serde_json::Value>) -> Option<String> {
+pub(crate) fn extract_step_text(content: Option<&serde_json::Value>) -> Option<String> {
     let val = content?;
     match val {
         serde_json::Value::String(s) => Some(s.clone()),
@@ -312,8 +312,17 @@ pub fn probe_project_memory_with_config(workspace_root: Option<&Path>, cfg: &Mem
     if pitfalls_path.is_file() {
         if let Ok(content) = std::fs::read_to_string(&pitfalls_path) {
             let mut entries = 0;
+            let mut in_format_section = false;
             for line in content.lines() {
                 let trimmed = line.trim_start();
+                if trimmed.starts_with('#') {
+                    let heading = trimmed.trim_start_matches('#').trim().to_ascii_lowercase();
+                    in_format_section = heading.starts_with("format");
+                    continue;
+                }
+                if in_format_section || trimmed.contains("[Tag/Domain]") {
+                    continue;
+                }
                 if trimmed.starts_with("- **`[")
                     || trimmed.starts_with("- **[")
                     || trimmed.starts_with("- `[")

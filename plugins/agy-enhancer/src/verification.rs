@@ -1,6 +1,7 @@
 use crate::config::{
     AntiBypassConfig, AntiRewardHackingConfig, VerifyClosureConfig, VerifyRadarConfig,
 };
+use crate::invariants::extract_step_text;
 use crate::watchdog::{StopHookInput, StopHookOutput};
 use serde::Deserialize;
 use serde_json::Value;
@@ -517,10 +518,14 @@ pub fn probe_recent_reward_hacking(
     // Walk backward from the end; stop at the latest PLANNER_RESPONSE that emitted tool calls.
     // If a `[Verification Guard]` system message already appeared after it, do not re-emit.
     for step in steps.iter().rev() {
-        if step.step_type.as_deref() == Some("SYSTEM_MESSAGE") {
-            let content = step.content.as_ref().and_then(|v| v.as_str()).unwrap_or("");
-            if content.contains("[Verification Guard]") {
-                return None;
+        if matches!(
+            step.step_type.as_deref(),
+            Some("SYSTEM_MESSAGE") | Some("EPHEMERAL_MESSAGE")
+        ) {
+            if let Some(content) = extract_step_text(step.content.as_ref()) {
+                if content.contains("[Verification Guard]") {
+                    return None;
+                }
             }
         }
         if step.step_type.as_deref() == Some("USER_INPUT") {
@@ -715,6 +720,13 @@ pub(crate) fn is_pure_inspection_command(command_line: &str) -> bool {
 
 /// Checks whether the current turn edited source files and never ran a verification/execution command afterward.
 pub fn analyze_transcript_for_verify_closure(path: &Path) -> ClosureVerdict {
+    analyze_transcript_for_verify_closure_with_bg(path, false)
+}
+
+fn analyze_transcript_for_verify_closure_with_bg(
+    path: &Path,
+    has_background_tasks: bool,
+) -> ClosureVerdict {
     let steps = read_tail_steps(path);
     if steps.is_empty() {
         return ClosureVerdict::Allow("empty_or_unreadable_transcript");
@@ -729,10 +741,8 @@ pub fn analyze_transcript_for_verify_closure(path: &Path) -> ClosureVerdict {
         }
         if step.source.as_deref() == Some("SYSTEM")
             && step.step_type.as_deref() == Some("SYSTEM_MESSAGE")
-            && step
-                .content
-                .as_ref()
-                .and_then(|v| v.as_str())
+            && extract_step_text(step.content.as_ref())
+                .as_deref()
                 .unwrap_or("")
                 .contains("[Message]")
         {
@@ -745,6 +755,7 @@ pub fn analyze_transcript_for_verify_closure(path: &Path) -> ClosureVerdict {
     let mut edited_files: BTreeSet<String> = BTreeSet::new();
     let mut last_edit_seq: Option<usize> = None;
     let mut last_verify_cmd_seq: Option<usize> = None;
+    let mut has_pending_async_wait = false;
     let mut seq = 0usize;
 
     for step in turn_steps {
@@ -785,9 +796,16 @@ pub fn analyze_transcript_for_verify_closure(path: &Path) -> ClosureVerdict {
                         last_verify_cmd_seq = Some(seq);
                     }
                 }
+                "invoke_subagent" | "run_workflow" | "schedule" => {
+                    has_pending_async_wait = true;
+                }
                 _ => {}
             }
         }
+    }
+
+    if has_background_tasks && has_pending_async_wait {
+        return ClosureVerdict::Allow("background_tasks_running");
     }
 
     let Some(edit_seq) = last_edit_seq else {
@@ -821,14 +839,6 @@ pub fn evaluate_verify_closure_stop(
         );
     }
 
-    // Only guard normal idle closure; running background tasks are owned by task_watchdog.
-    if input.fully_idle == Some(false) {
-        return (
-            StopHookOutput::allow(),
-            ClosureVerdict::Allow("background_tasks_running"),
-        );
-    }
-
     // One-shot guarantee: never loop if a Stop hook already triggered continuation this turn.
     if input.continuation_active == Some(true) {
         return (
@@ -844,7 +854,9 @@ pub fn evaluate_verify_closure_stop(
         );
     };
 
-    let verdict = analyze_transcript_for_verify_closure(Path::new(path_str));
+    let has_background_tasks = input.fully_idle == Some(false);
+    let verdict =
+        analyze_transcript_for_verify_closure_with_bg(Path::new(path_str), has_background_tasks);
     match &verdict {
         ClosureVerdict::Allow(_) => (StopHookOutput::allow(), verdict),
         ClosureVerdict::Continue { edited_files } => {
@@ -1027,5 +1039,87 @@ tasks:
         let verdict = analyze_transcript_for_verify_closure(&transcript);
         let _ = std::fs::remove_file(&transcript);
         assert_eq!(verdict, ClosureVerdict::Allow("no_source_edits"));
+    }
+
+    #[test]
+    fn test_reward_hacking_dedup_handles_structured_system_message() {
+        let temp_dir = std::env::temp_dir();
+        let transcript = temp_dir.join(format!("reward_dedup_struct_{}.jsonl", std::process::id()));
+
+        let lines = concat!(
+            r#"{"type":"USER_INPUT","content":"fix lint"}"#, "\n",
+            r#"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"src/app.py","Target":"x = 1","Replacement":"x = 1  # noqa"}}]}"#, "\n",
+            r#"{"type":"SYSTEM_MESSAGE","content":{"systemMessage":"[Verification Guard] Advisory..."}}"#, "\n"
+        );
+        {
+            let mut f = File::create(&transcript).unwrap();
+            f.write_all(lines.as_bytes()).unwrap();
+        }
+
+        let cfg = AntiRewardHackingConfig::default();
+        let hint = probe_recent_reward_hacking(&transcript, &cfg);
+        let _ = std::fs::remove_file(&transcript);
+        assert!(
+            hint.is_none(),
+            "Structured SYSTEM_MESSAGE containing [Verification Guard] must suppress duplicate warning"
+        );
+    }
+
+    #[test]
+    fn test_verify_closure_catches_unverified_edit_while_daemon_running() {
+        let temp_dir = std::env::temp_dir();
+        let transcript = temp_dir.join(format!("verify_closure_daemon_{}.jsonl", std::process::id()));
+
+        let lines = concat!(
+            r#"{"type":"USER_INPUT","content":"fix bug while dev server runs"}"#, "\n",
+            r#"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"src/app.py","Target":"a","Replacement":"b"}}]}"#, "\n"
+        );
+        {
+            let mut f = File::create(&transcript).unwrap();
+            f.write_all(lines.as_bytes()).unwrap();
+        }
+
+        let cfg = VerifyClosureConfig::default();
+        let input = StopHookInput {
+            transcript_path: Some(transcript.to_string_lossy().to_string()),
+            termination_reason: Some("NO_TOOL_CALL".to_string()),
+            fully_idle: Some(false),
+            continuation_active: Some(false),
+            ..Default::default()
+        };
+
+        let (out, verdict) = evaluate_verify_closure_stop(&input, None, &cfg);
+        let _ = std::fs::remove_file(&transcript);
+        assert_eq!(out.decision, "continue");
+        assert!(matches!(verdict, ClosureVerdict::Continue { .. }));
+    }
+
+    #[test]
+    fn test_verify_closure_allows_pending_subagent_while_not_idle() {
+        let temp_dir = std::env::temp_dir();
+        let transcript = temp_dir.join(format!("verify_closure_subagent_{}.jsonl", std::process::id()));
+
+        let lines = concat!(
+            r#"{"type":"USER_INPUT","content":"edit and delegate verification"}"#, "\n",
+            r#"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"src/app.py","Target":"a","Replacement":"b"}},{"name":"invoke_subagent","args":{"TypeName":"research","Role":"Verifier","Prompt":"check"}}]}"#, "\n"
+        );
+        {
+            let mut f = File::create(&transcript).unwrap();
+            f.write_all(lines.as_bytes()).unwrap();
+        }
+
+        let cfg = VerifyClosureConfig::default();
+        let input = StopHookInput {
+            transcript_path: Some(transcript.to_string_lossy().to_string()),
+            termination_reason: Some("NO_TOOL_CALL".to_string()),
+            fully_idle: Some(false),
+            continuation_active: Some(false),
+            ..Default::default()
+        };
+
+        let (out, verdict) = evaluate_verify_closure_stop(&input, None, &cfg);
+        let _ = std::fs::remove_file(&transcript);
+        assert_eq!(out.decision, "allow");
+        assert_eq!(verdict, ClosureVerdict::Allow("background_tasks_running"));
     }
 }

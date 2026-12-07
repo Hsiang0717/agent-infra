@@ -45,11 +45,11 @@ git branch --show-current
    - `test[scope]`: Tests or test suites
    - `chore[scope]`: Tooling, build, or dependency updates
 4. **History Consolidation (Optional Pre-Step)**:
-   - If the active branch accumulated messy WIP or fragmented commits and needs clean squashing before merging to main, run a non-interactive soft reset:
+   - If the active branch accumulated messy WIP or fragmented commits and needs clean squashing before merging to main, rebase onto `origin/main` first or reset strictly to the branch fork point:
      ```powershell
-     git reset --soft origin/main
+     git reset --soft $(git merge-base HEAD origin/main)
      ```
-     This safely collapses all branch modifications back into staged changes for clean Conventional Commit re-clustering without TTY editor deadlocks.
+     This safely collapses all branch modifications back into staged changes for clean Conventional Commit re-clustering without TTY editor deadlocks or inverting newer upstream commits.
 
 ---
 
