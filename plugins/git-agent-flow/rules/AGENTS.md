@@ -4,13 +4,9 @@ This protocol governs version control operations, branch lifecycles, and commit 
 
 ## 1. Branch Protection & Semantic Isolation (Strict Guardrail)
 - **Zero Direct Commits on Main**: `main` and `master` represent production ground truth. Direct commits or unstaged experiments on main/master are strictly forbidden.
-- **Autonomous Branch-Off**: Before modifying code or staging commits, empirically check current branch:
-  ```powershell
-  git branch --show-current
-  ```
-  If on `main` or `master`, immediately branch off to a dedicated semantic topic branch:
-  `git checkout -b <type>/<short-description>`
-  - Types: `feat/*`, `fix/*`, `refactor/*`, `perf/*`, `docs/*`, `chore/*`.
+- **Autonomous Branch-Off**: Before modifying code or staging commits, empirically check current branch (`git branch --show-current`) and working tree (`git status -s`). If on `main` or `master`:
+  - When clean, branch off immediately to a dedicated semantic topic branch (`git checkout -b <type>/<short-description>`; types: `feat/*`, `fix/*`, `refactor/*`, `perf/*`, `docs/*`, `chore/*`).
+  - When pre-existing uncommitted user edits are already present on `main`/`master` (or the user explicitly asks for an in-place edit), confirm before switching branches so in-progress work is never displaced silently.
 - **Short-Lived Topic Branches**: Scope branches strictly to the active task boundary; rebase against upstream (`git fetch && git rebase origin/main`) to maintain clean linear history.
 
 ## 2. Diff Hygiene & Atomic Conventional Commits
@@ -20,4 +16,4 @@ This protocol governs version control operations, branch lifecycles, and commit 
 
 ## 3. Linear History & Non-Interactive Consolidation
 - **Zero Interactive Rebase**: Never execute interactive `git rebase -i` or `git commit` without `-m` in autonomous sessions (prevents TTY editor hanging).
-- **Soft-Reset Consolidation**: To squash fragmented WIP commits before merging, run `git reset --soft origin/main` and re-commit atomically.
+- **Soft-Reset Consolidation**: To squash fragmented WIP commits before merging, rebase onto `origin/main` first or reset strictly to the branch fork point (`git reset --soft $(git merge-base HEAD origin/main)`) and re-commit atomically—never run `git reset --soft origin/main` on an un-rebased branch (doing so stages inverse deletions of newer upstream commits).
