@@ -13,7 +13,7 @@ license: MIT
 ## 📂 專案架構
 
 * **[agents/](agents/)**: Agent 系統提示詞（System Prompts）與自主工程生命週期準則。
-  * [GEMINI.md](agents/GEMINI.md): **自主工程代理協議 (AAEP - Autonomous Agent Engineering Protocol)**。基於「自主掌舵、崇尚實證、極致克制」四大生命週期階段（事實查證與層級探索、審慎設計與先抽後建、低開銷外科手術修改、真機與多模態實證驗證），並深度整合 Context 語意動態姿態（NOMINAL / TIGHT / CRITICAL）。
+  * [GEMINI.md](agents/GEMINI.md): *(已棄用封存)* 早期獨立系統提示詞版本；現行 **自主工程代理協議 (AAEP)** 唯一權威來源已整併至 [plugins/agy-enhancer/rules/AAEP.md](plugins/agy-enhancer/rules/AAEP.md)（請勿與 `agy-enhancer` 同時載入）。
   * [Karpathy.md](agents/Karpathy.md): 通用 LLM 編碼行為準則（Claude / Karpathy 風格）。
 * **[rules/](rules/)**: 全域與環境硬規則（`trigger: always_on`）。
   * [python_uv.md](rules/python_uv.md): 系統 Python 與 `uv` 工具鏈強制規範。（註：CLI 工具鏈規範已全面整併至 [agy-enhancer](plugins/agy-enhancer/rules/CLI_TOOLCHAIN.md) 旗艦外掛中，避免全域雙重載入）。
