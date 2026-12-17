@@ -43,9 +43,154 @@ struct Payload {
 }
 
 #[derive(Deserialize, Default, Debug)]
+struct CurrentUsage {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
+    cache_read_input_tokens: Option<u64>,
+}
+
+impl CurrentUsage {
+    fn total_context_tokens(&self) -> u64 {
+        self.input_tokens.unwrap_or(0)
+            + self.cache_creation_input_tokens.unwrap_or(0)
+            + self.cache_read_input_tokens.unwrap_or(0)
+            + self.output_tokens.unwrap_or(0)
+    }
+}
+
+#[derive(Deserialize, Default, Debug)]
 struct ContextWindow {
     used_percentage: Option<f64>,
+    #[allow(dead_code)]
+    remaining_percentage: Option<f64>,
     context_window_size: Option<u64>,
+    current_usage: Option<CurrentUsage>,
+}
+
+#[derive(Debug, PartialEq)]
+struct ContextMetrics {
+    used_pct: f64,
+    used_tokens: u64,
+    effective_limit: u64,
+    raw_limit: u64,
+    is_estimated: bool,
+}
+
+fn parse_auto_compact_override(raw: &str, raw_window_size: u64) -> Option<u64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+
+    let computed = if let Some(pct_str) = s.strip_suffix('%') {
+        let pct = pct_str.trim().parse::<f64>().ok()?;
+        if !pct.is_finite() || pct <= 0.0 || pct > 100.0 || raw_window_size == 0 {
+            return None;
+        }
+        ((raw_window_size as f64) * (pct / 100.0)).round() as u64
+    } else if let Some(k_str) = s.strip_suffix(['k', 'K']) {
+        let val = k_str.trim().parse::<f64>().ok()?;
+        if !val.is_finite() || val <= 0.0 {
+            return None;
+        }
+        (val * 1_000.0).round() as u64
+    } else if let Some(m_str) = s.strip_suffix(['m', 'M']) {
+        let val = m_str.trim().parse::<f64>().ok()?;
+        if !val.is_finite() || val <= 0.0 {
+            return None;
+        }
+        (val * 1_000_000.0).round() as u64
+    } else {
+        let val = s.parse::<f64>().ok()?;
+        if !val.is_finite() || val <= 0.0 {
+            return None;
+        }
+        if val <= 1.0 && s.contains('.') {
+            if raw_window_size == 0 {
+                return None;
+            }
+            ((raw_window_size as f64) * val).round() as u64
+        } else if val > 1.0 {
+            val.round() as u64
+        } else {
+            return None;
+        }
+    };
+
+    if computed == 0 {
+        return None;
+    }
+    if raw_window_size > 0 {
+        Some(computed.clamp(1, raw_window_size))
+    } else {
+        Some(computed)
+    }
+}
+
+fn resolve_context_metrics(
+    ctx: Option<&ContextWindow>,
+    env_override: Option<&str>,
+) -> ContextMetrics {
+    let used_pct = ctx
+        .and_then(|c| c.used_percentage)
+        .unwrap_or(0.0)
+        .clamp(0.0, 100.0);
+    let raw_limit = ctx.and_then(|c| c.context_window_size).unwrap_or(0);
+
+    let actual_used = ctx
+        .and_then(|c| c.current_usage.as_ref())
+        .map(CurrentUsage::total_context_tokens)
+        .filter(|&t| t > 0)
+        .map(|t| if raw_limit > 0 { t.min(raw_limit) } else { t });
+
+    let override_limit =
+        env_override.and_then(|raw| parse_auto_compact_override(raw, raw_limit));
+
+    let inferred_limit = if let (Some(used), true) = (actual_used, used_pct >= 1.0) {
+        let mut inferred = ((used as f64) / (used_pct / 100.0)).round() as u64;
+        if raw_limit > 0 {
+            inferred = inferred.min(raw_limit);
+        }
+        if raw_limit > 0 && inferred >= ((raw_limit as f64) * 0.95).round() as u64 {
+            Some(raw_limit)
+        } else if inferred >= 10_000 {
+            Some(((inferred + 500) / 1_000) * 1_000)
+        } else if inferred > 0 {
+            Some(inferred)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let effective_limit = match (override_limit, inferred_limit) {
+        (Some(ov), Some(inf)) => {
+            let rel_diff = ((ov as f64) - (inf as f64)).abs() / (ov.max(1) as f64);
+            if rel_diff <= 0.12 { ov } else { inf }
+        }
+        (Some(ov), None) => ov,
+        (None, Some(inf)) => inf,
+        (None, None) => raw_limit,
+    };
+
+    let (used_tokens, is_estimated) = match actual_used {
+        Some(used) => (used, false),
+        None if effective_limit > 0 => (
+            ((effective_limit as f64) * used_pct / 100.0).round() as u64,
+            true,
+        ),
+        None => (0, true),
+    };
+
+    ContextMetrics {
+        used_pct,
+        used_tokens,
+        effective_limit,
+        raw_limit,
+        is_estimated,
+    }
 }
 
 #[derive(Deserialize, Default, Debug)]
@@ -1109,31 +1254,54 @@ fn main() {
         String::new()
     };
 
-    // Context Window
-    let used_pct = payload
-        .context_window
-        .as_ref()
-        .and_then(|c| c.used_percentage)
-        .unwrap_or(0.0)
-        .clamp(0.0, 100.0);
-    let ctx_limit = payload
-        .context_window
-        .as_ref()
-        .and_then(|c| c.context_window_size)
-        .unwrap_or(0);
-    let ctx_bar = build_context_bar(used_pct, use_classic);
+    // Context Window (aligned with active auto-compaction ceiling)
+    let compact_override_env = env::var("AGY_CLI_AUTO_COMPACT_OVERRIDE").ok();
+    let ctx_metrics = resolve_context_metrics(
+        payload.context_window.as_ref(),
+        compact_override_env.as_deref(),
+    );
+    let ctx_bar = build_context_bar(ctx_metrics.used_pct, use_classic);
 
-    let tok_details_wide = if ctx_limit > 0 && cols >= 65 {
-        let ctx_used = ((ctx_limit as f64) * used_pct / 100.0).round() as u64;
-        format!(
-            "{}~{}{}{} / {} tokens{}",
-            FG_GRAY,
-            FG_BRIGHT_WHITE,
-            human_format(ctx_used),
-            R,
-            human_format(ctx_limit),
-            R
-        )
+    let tok_details_wide = if ctx_metrics.effective_limit > 0 && cols >= 65 {
+        let approx = if ctx_metrics.is_estimated { "~" } else { "" };
+        if ctx_metrics.raw_limit > 0 && ctx_metrics.effective_limit < ctx_metrics.raw_limit {
+            if cols >= 90 {
+                format!(
+                    "{}{}{}{}{} / {} {}({}){}",
+                    FG_GRAY,
+                    approx,
+                    FG_BRIGHT_WHITE,
+                    human_format(ctx_metrics.used_tokens),
+                    R,
+                    human_format(ctx_metrics.effective_limit),
+                    FG_GRAY,
+                    human_format(ctx_metrics.raw_limit),
+                    R
+                )
+            } else {
+                format!(
+                    "{}{}{}{}{} / {} tokens{}",
+                    FG_GRAY,
+                    approx,
+                    FG_BRIGHT_WHITE,
+                    human_format(ctx_metrics.used_tokens),
+                    R,
+                    human_format(ctx_metrics.effective_limit),
+                    R
+                )
+            }
+        } else {
+            format!(
+                "{}{}{}{}{} / {} tokens{}",
+                FG_GRAY,
+                approx,
+                FG_BRIGHT_WHITE,
+                human_format(ctx_metrics.used_tokens),
+                R,
+                human_format(ctx_metrics.effective_limit),
+                R
+            )
+        }
     } else {
         String::new()
     };
@@ -1644,5 +1812,102 @@ mod tests {
             format_model_name("Gemini 4 Hydrogen (XHigh)", "xhigh", 14),
             "Gem 4 Hydro..."
         );
+    }
+
+    #[test]
+    fn test_parse_auto_compact_override() {
+        let raw_1m = 1_048_576;
+        assert_eq!(parse_auto_compact_override("400K", raw_1m), Some(400_000));
+        assert_eq!(parse_auto_compact_override("250k", raw_1m), Some(250_000));
+        assert_eq!(parse_auto_compact_override("0.5M", raw_1m), Some(500_000));
+        assert_eq!(parse_auto_compact_override("400000", raw_1m), Some(400_000));
+        assert_eq!(parse_auto_compact_override("40%", raw_1m), Some(419_430));
+        assert_eq!(parse_auto_compact_override("0.4", raw_1m), Some(419_430));
+        assert_eq!(parse_auto_compact_override("2M", raw_1m), Some(raw_1m));
+        assert_eq!(parse_auto_compact_override("", raw_1m), None);
+        assert_eq!(parse_auto_compact_override("0%", raw_1m), None);
+        assert_eq!(parse_auto_compact_override("150%", raw_1m), None);
+        assert_eq!(parse_auto_compact_override("40%", 0), None);
+    }
+
+    #[test]
+    fn test_resolve_context_metrics_compaction_alignment() {
+        let raw_1m = 1_048_576;
+
+        // 1. Before first turn (no current_usage), with 400K override
+        let cw_empty = ContextWindow {
+            used_percentage: Some(0.0),
+            remaining_percentage: Some(100.0),
+            context_window_size: Some(raw_1m),
+            current_usage: None,
+        };
+        let m = resolve_context_metrics(Some(&cw_empty), Some("400K"));
+        assert_eq!(m.effective_limit, 400_000);
+        assert_eq!(m.raw_limit, raw_1m);
+        assert_eq!(m.used_tokens, 0);
+        assert!(m.is_estimated);
+
+        // 2. Active turn with current_usage + matching 400K override -> exact tokens & zero jitter
+        let cw_active = ContextWindow {
+            used_percentage: Some(25.0),
+            remaining_percentage: Some(75.0),
+            context_window_size: Some(raw_1m),
+            current_usage: Some(CurrentUsage {
+                input_tokens: Some(20_000),
+                output_tokens: Some(500),
+                cache_creation_input_tokens: Some(0),
+                cache_read_input_tokens: Some(79_500),
+            }),
+        };
+        let m = resolve_context_metrics(Some(&cw_active), Some("400K"));
+        assert_eq!(m.used_tokens, 100_000);
+        assert_eq!(m.effective_limit, 400_000);
+        assert!(!m.is_estimated);
+
+        // 3. No env override, but Antigravity uses a 250K compaction ceiling (100K / 250K = 40%)
+        let cw_server_default = ContextWindow {
+            used_percentage: Some(40.0),
+            remaining_percentage: Some(60.0),
+            context_window_size: Some(raw_1m),
+            current_usage: Some(CurrentUsage {
+                input_tokens: Some(30_000),
+                output_tokens: Some(1_000),
+                cache_creation_input_tokens: Some(0),
+                cache_read_input_tokens: Some(69_000),
+            }),
+        };
+        let m = resolve_context_metrics(Some(&cw_server_default), None);
+        assert_eq!(m.used_tokens, 100_000);
+        assert_eq!(m.effective_limit, 250_000);
+        assert!(!m.is_estimated);
+
+        // 4. Env override is 400K, but Antigravity actually uses 60% (~629K) -> inferred wins
+        let cw_custom_pct = ContextWindow {
+            used_percentage: Some(50.0),
+            remaining_percentage: Some(50.0),
+            context_window_size: Some(raw_1m),
+            current_usage: Some(CurrentUsage {
+                input_tokens: Some(100_000),
+                output_tokens: Some(500),
+                cache_creation_input_tokens: Some(0),
+                cache_read_input_tokens: Some(214_000),
+            }),
+        };
+        let m = resolve_context_metrics(Some(&cw_custom_pct), Some("400K"));
+        assert_eq!(m.used_tokens, 314_500);
+        assert_eq!(m.effective_limit, 629_000);
+        assert!(!m.is_estimated);
+
+        // 5. Legacy payload without current_usage, with percentage override 50%
+        let cw_legacy = ContextWindow {
+            used_percentage: Some(50.0),
+            remaining_percentage: Some(50.0),
+            context_window_size: Some(raw_1m),
+            current_usage: None,
+        };
+        let m = resolve_context_metrics(Some(&cw_legacy), Some("50%"));
+        assert_eq!(m.effective_limit, 524_288);
+        assert_eq!(m.used_tokens, 262_144);
+        assert!(m.is_estimated);
     }
 }
