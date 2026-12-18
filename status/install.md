@@ -43,7 +43,7 @@ C:\Users\<Username>\.gemini\antigravity-cli\settings.json
 ```json
 {
   "statusLine": {
-    "type": "custom",
+    "type": "command",
     "command": "C:/Users/<Username>/.antigravity/statusline.exe",
     "enabled": true
   }

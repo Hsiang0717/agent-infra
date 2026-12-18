@@ -22,6 +22,33 @@ const FG_LAVENDER: &str = "\x1b[38;2;175;160;190m";
 // ─── Data Structures ─────────────────────────────────────────────────────────
 #[allow(dead_code)]
 #[derive(Deserialize, Default, Debug)]
+struct WorkspaceInfo {
+    current_dir: Option<String>,
+    project_dir: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Deserialize, Default, Debug)]
+struct VimState {
+    mode: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Deserialize, Default, Debug)]
+struct CostInfo {
+    total_usd: Option<f64>,
+    subagent_usd: Option<f64>,
+    estimated: Option<bool>,
+}
+
+#[allow(dead_code)]
+#[derive(Deserialize, Default, Debug)]
+struct AgentInfo {
+    name: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Deserialize, Default, Debug)]
 struct Payload {
     agent_state: Option<String>,
     terminal_width: Option<u16>,
@@ -32,6 +59,7 @@ struct Payload {
     task_count: Option<u32>,
     model: Option<Model>,
     cwd: Option<String>,
+    workspace: Option<WorkspaceInfo>,
     plan_tier: Option<String>,
     email: Option<String>,
     quota: Option<Quotas>,
@@ -40,6 +68,12 @@ struct Payload {
     theme: Option<String>,
     session_id: Option<String>,
     conversation_id: Option<String>,
+    cycle_mode: Option<String>,
+    tool_confirmation_pending: Option<bool>,
+    pending_input_count: Option<u32>,
+    vim: Option<VimState>,
+    cost: Option<CostInfo>,
+    agent: Option<AgentInfo>,
 }
 
 #[derive(Deserialize, Default, Debug)]
@@ -378,13 +412,16 @@ impl Quotas {
 #[derive(Deserialize, Default, Debug)]
 struct QuotaItem {
     remaining_fraction: Option<f64>,
+    remaining_amount: Option<f64>,
     reset_in_seconds: Option<i64>,
     disabled: Option<bool>,
 }
 
 impl QuotaItem {
     fn is_usable(&self) -> bool {
-        self.disabled != Some(true) && self.remaining_fraction.is_some()
+        self.disabled != Some(true)
+            && (self.remaining_fraction.is_some()
+                || self.remaining_amount.is_some_and(|a| a.is_finite() && a >= 0.0))
     }
 }
 
@@ -642,6 +679,8 @@ fn has_effort_in_display(disp_lower: &str, effort_lower: &str) -> bool {
             && (disp_lower.contains("(extra)")
                 || disp_lower.contains("extra high")
                 || disp_lower.contains("xhigh")))
+        || (effort_lower == "extra"
+            && (disp_lower.contains("xhigh") || disp_lower.contains("extra high")))
 }
 
 fn format_model_name(display_name: &str, effort: &str, max_len: usize) -> String {
@@ -1103,6 +1142,122 @@ fn build_quota_bar(
     }
 }
 
+fn build_counted_quota(
+    amount: f64,
+    pool_badge: Option<(&str, &str)>,
+    label: &str,
+    reset_sec: i64,
+    compact: bool,
+    classic: bool,
+) -> String {
+    let sep = if classic {
+        format!("{} · {}", FG_GRAY, R)
+    } else {
+        format!("{} | {}", FG_GRAY, R)
+    };
+
+    let prefix_str = if let Some((p_tag, p_color)) = pool_badge {
+        format!("{}{}{}{} ", p_color, B, p_tag, R)
+    } else {
+        String::new()
+    };
+
+    let amt_str = if amount.fract().abs() < 1e-6 {
+        format!("{}", amount.round() as u64)
+    } else {
+        format!("{:.1}", amount)
+    };
+    let text_color = if amount <= 0.0 {
+        FG_TERRACOTTA
+    } else if amount < 5.0 {
+        FG_OAT
+    } else {
+        FG_SAGE
+    };
+
+    let reset_str = if reset_sec > 0 {
+        let t = format_reset_time(reset_sec, compact);
+        if !t.is_empty() {
+            if classic {
+                format!(" {}~{}{}", FG_GRAY, t, R)
+            } else if compact {
+                format!(" {}󰔟{}{}{}", FG_GRAY, FG_BRIGHT_WHITE, t, R)
+            } else {
+                format!(" {}󰔟 {}{}{}", FG_GRAY, FG_BRIGHT_WHITE, t, R)
+            }
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+
+    format!(
+        "{}{}{}{}{}{} {}{} left{}{}",
+        sep, prefix_str, FG_BRIGHT_WHITE, B, label, R, text_color, amt_str, R, reset_str
+    )
+}
+
+/// Returns `(running, total)` subagent counts.
+/// Legacy arrays without `status` fields or numeric counts treat all entries as running.
+fn summarize_subagents(val: Option<&serde_json::Value>) -> (u32, u32) {
+    match val {
+        Some(serde_json::Value::Array(arr)) => {
+            let total = arr.len() as u32;
+            if total == 0 {
+                return (0, 0);
+            }
+            let has_status_field = arr
+                .iter()
+                .any(|item| item.get("status").and_then(|s| s.as_str()).is_some());
+            if !has_status_field {
+                return (total, total);
+            }
+            let running = arr
+                .iter()
+                .filter(|item| {
+                    item.get("status")
+                        .and_then(|s| s.as_str())
+                        .is_some_and(|st| st.eq_ignore_ascii_case("running"))
+                })
+                .count() as u32;
+            (running, total)
+        }
+        Some(serde_json::Value::Number(n)) => {
+            let count = n.as_u64().unwrap_or(0) as u32;
+            (count, count)
+        }
+        _ => (0, 0),
+    }
+}
+
+fn format_cycle_mode_badge(mode: Option<&str>) -> String {
+    let Some(raw) = mode.map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    match raw.to_lowercase().as_str() {
+        "plan" => format!(" {}[PLAN]{}", FG_LAVENDER, R),
+        "auto" => format!(" {}[AUTO]{}", FG_SAGE, R),
+        "accept-edits" => format!(" {}[EDITS]{}", FG_OAT, R),
+        "default" => String::new(),
+        other => format!(" {}[{}]{}", FG_MUTED_CYAN, other.to_uppercase(), R),
+    }
+}
+
+fn format_cost_badge(cost: Option<&CostInfo>) -> String {
+    let Some(c) = cost else {
+        return String::new();
+    };
+    let Some(total) = c.total_usd else {
+        return String::new();
+    };
+    if !total.is_finite() || total <= 0.0 {
+        return String::new();
+    }
+    let approx = if c.estimated == Some(true) { "~" } else { "" };
+    format!("{}{}${:.2}{}", FG_OAT, approx, total, R)
+}
+
 // ─── Main Entry Point ────────────────────────────────────────────────────────
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -1181,7 +1336,7 @@ fn main() {
         _ => if use_classic { "⏳" } else { "" },
     };
 
-    let state_display = match raw_state {
+    let mut state_display = match raw_state {
         "idle" => format!("{}{}{} READY{}", FG_SAGE, B, state_icon, R),
         "thinking" => format!("{}{}{} THINKING{}", FG_OAT, B, state_icon, R),
         "working" => format!("{}{}{} WORKING{}", FG_FOG_BLUE, B, state_icon, R),
@@ -1193,8 +1348,53 @@ fn main() {
         s => format!("{}{}{} {}{}", FG_BRIGHT_WHITE, B, state_icon, s.to_uppercase(), R),
     };
 
+    let mode_badge = format_cycle_mode_badge(payload.cycle_mode.as_deref());
+    if !mode_badge.is_empty() {
+        state_display.push_str(&mode_badge);
+    }
+    if payload.tool_confirmation_pending == Some(true) && raw_state != "reviewing" {
+        state_display.push_str(&format!(" {}[CONFIRM]{}", FG_OAT, R));
+    }
+    if let Some(pending) = payload.pending_input_count.filter(|&n| n > 0) {
+        state_display.push_str(&format!(" {}+{}{}", FG_MUTED_CYAN, pending, R));
+    }
+    if let Some(vim_mode) = payload
+        .vim
+        .as_ref()
+        .and_then(|v| v.mode.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state_display.push_str(&format!(" {}[{}]{}", FG_OAT, vim_mode.to_uppercase(), R));
+    }
+    if let Some(agent_name) = payload
+        .agent
+        .as_ref()
+        .and_then(|a| a.name.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+    {
+        state_display.push_str(&format!(
+            " {}@{}{}",
+            FG_MUTED_CYAN,
+            truncate_string(agent_name, 14),
+            R
+        ));
+    }
+
     // Git Branch
-    let cwd = payload.cwd.as_deref().unwrap_or("");
+    let cwd = payload
+        .cwd
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            payload
+                .workspace
+                .as_ref()
+                .and_then(|w| w.current_dir.as_deref().or(w.project_dir.as_deref()))
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("");
     let branch = get_git_branch(cwd);
     let vcs_fmt = if !branch.is_empty() {
         let trunc_b = truncate_string(&branch, max_branch_len);
@@ -1349,9 +1549,9 @@ fn main() {
     let q_bar_len = if cols < 95 { 5 } else { 8 };
 
     let q_5h_fmt = if let Some(q) = active_5h {
+        let reset_sec = q.reset_in_seconds.unwrap_or(0);
         if let Some(frac) = q.remaining_fraction {
             let val = (frac * 100.0).clamp(0.0, 100.0);
-            let reset_sec = q.reset_in_seconds.unwrap_or(0);
             build_quota_bar(
                 val,
                 pool_badge,
@@ -1359,6 +1559,15 @@ fn main() {
                 FG_MUTED_CYAN,
                 reset_sec,
                 q_bar_len,
+                is_compact_bars,
+                use_classic,
+            )
+        } else if let Some(amount) = q.remaining_amount.filter(|a| a.is_finite() && *a >= 0.0) {
+            build_counted_quota(
+                amount,
+                pool_badge,
+                "5H",
+                reset_sec,
                 is_compact_bars,
                 use_classic,
             )
@@ -1372,10 +1581,10 @@ fn main() {
     let q_wk_fmt = if cols < 75 && !q_5h_fmt.is_empty() {
         String::new()
     } else if let Some(q) = active_wk {
+        let reset_sec = q.reset_in_seconds.unwrap_or(0);
+        let wk_badge = if q_5h_fmt.is_empty() { pool_badge } else { None };
         if let Some(frac) = q.remaining_fraction {
             let val = (frac * 100.0).clamp(0.0, 100.0);
-            let reset_sec = q.reset_in_seconds.unwrap_or(0);
-            let wk_badge = if q_5h_fmt.is_empty() { pool_badge } else { None };
             build_quota_bar(
                 val,
                 wk_badge,
@@ -1383,6 +1592,15 @@ fn main() {
                 FG_DUSTY_ROSE,
                 reset_sec,
                 q_bar_len,
+                is_compact_bars,
+                use_classic,
+            )
+        } else if let Some(amount) = q.remaining_amount.filter(|a| a.is_finite() && *a >= 0.0) {
+            build_counted_quota(
+                amount,
+                wk_badge,
+                "7D",
+                reset_sec,
                 is_compact_bars,
                 use_classic,
             )
@@ -1445,18 +1663,27 @@ fn main() {
         String::new()
     };
 
-    let subagents = match &payload.subagents {
-        Some(serde_json::Value::Array(arr)) => arr.len() as u32,
-        Some(serde_json::Value::Number(n)) => n.as_u64().unwrap_or(0) as u32,
-        _ => 0,
-    };
-    let sub_fmt = if subagents > 0 {
+    let (sub_running, sub_total) = summarize_subagents(payload.subagents.as_ref());
+    let sub_fmt = if sub_total > 0 {
+        let count_str = if sub_running == 0 {
+            format!("{}✓", sub_total)
+        } else if sub_running < sub_total {
+            format!("{}/{}", sub_running, sub_total)
+        } else {
+            format!("{}", sub_running)
+        };
+        let active_icon_color = if sub_running > 0 { FG_MUTED_CYAN } else { FG_GRAY };
+        let active_val_color = if sub_running > 0 { FG_BRIGHT_WHITE } else { FG_GRAY };
         if use_classic {
             let label = if cols < 90 { "sub:" } else { "subagents " };
-            format!("{}{}{}{}{}{}", item_sep, FG_GRAY, label, FG_BRIGHT_WHITE, subagents, R)
+            format!("{}{}{}{}{}{}", item_sep, FG_GRAY, label, active_val_color, count_str, R)
         } else {
             let icon_sub = "󱙺";
-            format!("{}{}{}{} {}{}{}{}", item_sep, FG_MUTED_CYAN, icon_sub, R, FG_BRIGHT_WHITE, B, subagents, R)
+            let weight = if sub_running > 0 { B } else { "" };
+            format!(
+                "{}{}{}{} {}{}{}{}",
+                item_sep, active_icon_color, icon_sub, R, active_val_color, weight, count_str, R
+            )
         }
     } else {
         String::new()
@@ -1471,6 +1698,13 @@ fn main() {
             let icon_task = "";
             format!("{}{}{}{} {}{}{}{}", item_sep, FG_DUSTY_ROSE, icon_task, R, FG_BRIGHT_WHITE, B, tasks, R)
         }
+    } else {
+        String::new()
+    };
+
+    let cost_badge = format_cost_badge(payload.cost.as_ref());
+    let cost_fmt = if !cost_badge.is_empty() {
+        format!("{}{}", item_sep, cost_badge)
     } else {
         String::new()
     };
@@ -1502,6 +1736,7 @@ fn main() {
     if !art_fmt.is_empty() { l3_right.push(art_fmt); }
     if !sub_fmt.is_empty() { l3_right.push(sub_fmt); }
     if !task_fmt.is_empty() { l3_right.push(task_fmt); }
+    if !cost_fmt.is_empty() { l3_right.push(cost_fmt); }
 
     let title = if width < 40 { " Status " } else if width < 70 { " Antigravity " } else { " Antigravity Dashboard " };
     let border_dash_len = width.saturating_sub(4 + visible_len(title));
@@ -1529,6 +1764,7 @@ mod tests {
     fn q_item(frac: f64, reset: i64) -> QuotaItem {
         QuotaItem {
             remaining_fraction: Some(frac),
+            remaining_amount: None,
             reset_in_seconds: Some(reset),
             disabled: None,
         }
@@ -1537,8 +1773,18 @@ mod tests {
     fn q_disabled(frac: f64) -> QuotaItem {
         QuotaItem {
             remaining_fraction: Some(frac),
+            remaining_amount: None,
             reset_in_seconds: Some(100),
             disabled: Some(true),
+        }
+    }
+
+    fn q_counted(amount: f64, reset: i64) -> QuotaItem {
+        QuotaItem {
+            remaining_fraction: None,
+            remaining_amount: Some(amount),
+            reset_in_seconds: Some(reset),
+            disabled: None,
         }
     }
 
@@ -1909,5 +2155,60 @@ mod tests {
         assert_eq!(m.effective_limit, 524_288);
         assert_eq!(m.used_tokens, 262_144);
         assert!(m.is_estimated);
+    }
+
+    #[test]
+    fn test_counted_quota_bucket_support() {
+        let mut buckets = HashMap::new();
+        buckets.insert("gemini-5h".to_string(), q_counted(12.0, 3600));
+        let quotas = Quotas { buckets };
+        assert!(quotas.has_pool(ModelPool::Gemini));
+        let (q5, _) = quotas.get_pool_quotas(ModelPool::Gemini);
+        assert_eq!(q5.and_then(|q| q.remaining_amount), Some(12.0));
+        let rendered = build_counted_quota(12.0, Some(("GEM", FG_FOG_BLUE)), "5H", 3600, false, true);
+        assert!(rendered.contains("12 left"));
+        assert!(rendered.contains("GEM"));
+    }
+
+    #[test]
+    fn test_summarize_subagents_status_awareness() {
+        let mixed = serde_json::json!([
+            {"name": "a", "role": "research", "status": "running"},
+            {"name": "b", "role": "audit", "status": "completed"},
+            {"name": "c", "role": "test", "status": "completed"}
+        ]);
+        assert_eq!(summarize_subagents(Some(&mixed)), (1, 3));
+
+        let all_done = serde_json::json!([
+            {"name": "a", "role": "research", "status": "completed"}
+        ]);
+        assert_eq!(summarize_subagents(Some(&all_done)), (0, 1));
+
+        let legacy_arr = serde_json::json!(["sub1", "sub2"]);
+        assert_eq!(summarize_subagents(Some(&legacy_arr)), (2, 2));
+
+        let legacy_num = serde_json::json!(4);
+        assert_eq!(summarize_subagents(Some(&legacy_num)), (4, 4));
+        assert_eq!(summarize_subagents(None), (0, 0));
+    }
+
+    #[test]
+    fn test_cycle_mode_cost_and_effort_symmetry() {
+        assert!(format_cycle_mode_badge(Some("plan")).contains("[PLAN]"));
+        assert!(format_cycle_mode_badge(Some("auto")).contains("[AUTO]"));
+        assert!(format_cycle_mode_badge(Some("accept-edits")).contains("[EDITS]"));
+        assert!(format_cycle_mode_badge(Some("default")).is_empty());
+        assert!(format_cycle_mode_badge(None).is_empty());
+
+        let cost = CostInfo {
+            total_usd: Some(0.4213),
+            subagent_usd: Some(0.0),
+            estimated: Some(true),
+        };
+        assert!(format_cost_badge(Some(&cost)).contains("~$0.42"));
+        assert!(format_cost_badge(None).is_empty());
+
+        assert!(has_effort_in_display("gemini 4 neon (xhigh)", "extra"));
+        assert!(has_effort_in_display("gemini 4 neon (extra)", "xhigh"));
     }
 }
