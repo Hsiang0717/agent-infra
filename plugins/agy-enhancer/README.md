@@ -1,16 +1,17 @@
 # agy-enhancer `v0.5.0` (Agent 執行期增強旗艦套件 / AAEP Runtime Suite)
 
-為 Google Antigravity CLI 打造的頂級旗艦增強套件，集結 **AAEP 自主工程協議大腦**、**Agent-Native CLI 工具鏈規則**、**`verify-harness` 跨語言驗證技能** 與 **< 1ms Rust 原生零噪音神經中樞**。一鍵安裝即可讓 Agent 具備降噪版動態姿態調度、專案記憶與驗證雷達、編輯自愈、防作弊與安全底線護欄、結案驗證閉環，以及可量測的本地 Telemetry。
+為 Google Antigravity CLI 打造的頂級旗艦增強套件，集結 **AAEP 自主工程協議大腦**、**Agent-Native CLI 工具鏈規則**、**`verify-harness` 與 `intent-align` 雙專家技能** 與 **< 1ms Rust 原生零噪音神經中樞**。一鍵安裝即可讓 Agent 具備降噪版動態姿態調度、專案記憶與驗證雷達、編輯自愈、防作弊與安全底線護欄、結案驗證閉環，以及可量測的本地 Telemetry。
 
 ---
 
 ## 套件結構組成 (Components)
 
 * **Rules (2 組內建硬規則)**：
-  * `rules/AAEP.md`：**自主工程代理協議 (AAEP)** 四階段生命週期（事實查證、設計克制與先抽後建、外科手術編輯、實證驗證階梯與 Anti-Reward-Hacking 誠信閘門）。
+  * `rules/AAEP.md`：**自主工程代理協議 (AAEP)** 四階段生命週期（事實查證、設計克制與 `Intent-to-Spec Gate` 意圖對齊閘門、先抽後建、外科手術編輯、實證驗證階梯與 Anti-Reward-Hacking 誠信閘門）。
   * `rules/CLI_TOOLCHAIN.md`：**精簡版 Windows pwsh 工具鏈規範**（優先使用 `lsj` / `topj` / `outline` / `verifyj` / `rg` / `fd`，並在缺少 Helper 時自動自愈載入）。
-* **Skills (1 組按需專家技能)**：
+* **Skills (2 組按需專家技能)**：
   * `skills/verify-harness/SKILL.md`：為任意語言專案（Python/`uv`、TS/`pnpm`、Rust/`cargo`、Go、Polyglot）設計或審計 Agent-First 驗證 Harness，建立標準 `Taskfile.yml`（`verify:fast|scope|full|smoke`）、低噪音 `verifyj` 包裝與 `ast-grep` 規則。
+  * `skills/intent-align/SKILL.md`：深度跨領域需求翻譯與規格對齊技能；遇抽象感覺流或高重工開放式需求時，先接地既有專案約束，將模糊描述轉譯為領域術語＋具象體感、提供對比光譜選搭，並將鎖定規格無縫接力給 AAEP 實作與驗證階段。
 * **Hooks (1 組原生 Rust 二進位中樞 — 覆蓋全生命週期)**：
   * `SessionStart` (`--session-start`)：開局單次喚醒 `[Project Memory]` 與 `[Verify Harness]` 雷達，其餘回合零磁碟 I/O。
   * `PreInvocation`：反向掃描 Transcript，低噪音注入 `[Context Posture]`、`[Target Invariant]`（預設僅偵測真 `\t` 縮排）與 `[Verification Guard]`（`anti_reward_hacking` 軟警示）。

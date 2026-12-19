@@ -75,7 +75,7 @@ if ($Global) {
                 New-Item -ItemType Directory -Path $globalSkillsDir -Force | Out-Null
             }
             Copy-Item -Path (Join-Path $skillsSrc '*') -Destination $globalSkillsDir -Recurse -Force
-            Write-Host "[Global] Synchronized skills (verify-harness) to: $globalSkillsDir" -ForegroundColor Cyan
+            Write-Host "[Global] Synchronized skills (verify-harness, intent-align) to: $globalSkillsDir" -ForegroundColor Cyan
         }
 
         $srcConfig = Join-Path $pluginRoot 'config.json'
