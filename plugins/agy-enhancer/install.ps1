@@ -66,7 +66,8 @@ if ($Global) {
                 New-Item -ItemType Directory -Path $globalRulesDir -Force | Out-Null
             }
             Copy-Item -Path (Join-Path $rulesSrc '*') -Destination $globalRulesDir -Recurse -Force
-            Write-Host "[Global] Synchronized rules (AAEP, CLI_TOOLCHAIN) to: $globalRulesDir" -ForegroundColor Cyan
+            $syncedRules = (Get-ChildItem -LiteralPath $rulesSrc -File | Sort-Object Name | Select-Object -ExpandProperty BaseName) -join ', '
+            Write-Host "[Global] Synchronized rules ($syncedRules) to: $globalRulesDir" -ForegroundColor Cyan
         }
 
         $skillsSrc = Join-Path $pluginRoot 'skills'
@@ -75,7 +76,8 @@ if ($Global) {
                 New-Item -ItemType Directory -Path $globalSkillsDir -Force | Out-Null
             }
             Copy-Item -Path (Join-Path $skillsSrc '*') -Destination $globalSkillsDir -Recurse -Force
-            Write-Host "[Global] Synchronized skills (verify-harness, intent-align) to: $globalSkillsDir" -ForegroundColor Cyan
+            $syncedSkills = (Get-ChildItem -LiteralPath $skillsSrc -Directory | Sort-Object Name | Select-Object -ExpandProperty Name) -join ', '
+            Write-Host "[Global] Synchronized skills ($syncedSkills) to: $globalSkillsDir" -ForegroundColor Cyan
         }
 
         $srcConfig = Join-Path $pluginRoot 'config.json'

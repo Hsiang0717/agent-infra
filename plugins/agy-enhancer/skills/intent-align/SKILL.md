@@ -24,11 +24,11 @@ Do **not** force an alignment workshop on every request. Match friction strictly
 | Request Profile | Action |
 | :--- | :--- |
 | Concrete spec, deterministic bug fix, clear repo convention, or low-cost tweak | **Skip completely** — execute directly under AAEP Autonomy Gate. |
-| Single vague axis in an existing repo (e.g., "make this modal feel smoother") | **Inline AAEP micro-gate** — 3–5 concise lines + 2–3 grounded options, no heavy ceremony. |
+| Single vague axis in an existing repo (e.g., "make this modal feel smoother") | **Inline AAEP micro-gate** — a brief inline summary + contrasting grounded options, no heavy ceremony. |
 | Multi-axis vibe brief, greenfield UI/product, cross-domain build, or open architecture | **Run full `intent-align` protocol** (Sections 2–3 below). |
 | Large multi-hour product/business discovery where user already has domain vocabulary | Recommend **`/grill-me`** or **`/plan`** instead of trying to resolve everything in one turn. |
 
-**Turn Budget:** Converge in **1–2 crisp turns**. Never turn alignment into a tedious questionnaire.
+**Turn Budget:** Converge rapidly—never turn alignment into a multi-turn interrogation.
 
 ---
 
@@ -44,7 +44,7 @@ Respond in the user's language like a sharp, approachable senior partner—natur
 
 ### Step 2: Domain Terminology Translation + Observable Effect
 For each ambiguous axis:
-- Map the vague cue to **2–3 precise industry terms** (include canonical English terminology to anchor model precision and cross-domain clarity).
+- Map each vague cue to **precise industry terms** (include canonical English terminology to anchor model precision and cross-domain clarity).
 - Follow **every** term with **one concrete, observable sentence** describing what the user actually *sees, feels, hears, or measures* in the finished artifact.
 - **Hard Rule (Zero Circular Abstraction):** Never define an abstract word using another abstract word.
   - Bad: *"Minimalism — looks clean, premium, and modern."*
@@ -54,11 +54,11 @@ For each ambiguous axis:
 - Synthesize **2–3 genuinely contrasting concrete combinations** (avoid three near-identical variations of a generic average).
 - Mark one **`(Recommended)`** default grounded in the project's context, and explicitly allow **mix-and-match** (e.g., "Direction A's layout + Direction B's motion").
 - **Interaction Ergonomics:**
-  - When choices are cleanly discrete (2–4 axes or mutually exclusive styles), prefer `ask_question` (recommended option first) to minimize typing friction.
+  - When choices are cleanly discrete (distinct styles or trade-off axes), prefer `ask_question` (recommended option first) to minimize typing friction.
   - When nuance, visual imagery, or free-form trade-offs matter more, ask with a single brief natural prompt (e.g., *"Which direction is closest to what you picture, or which pieces would you mix?"*).
 
 ### Step 4: Spec Lock & AAEP Verification Handoff
-Once the user confirms or mixes a direction, **do not drop the translated terms**. Emit a compact **Locked Spec** (3–6 bullets) and carry it straight into AAEP Section 3 (Implementation) and Section 4 (Empirical Verification):
+Once the user confirms or mixes a direction, **do not drop the translated terms**. Emit a compact **Locked Spec** and carry it straight into AAEP Section 3 (Implementation) and Section 4 (Empirical Verification):
 - **Domain Anchors:** The locked technical/design terms (e.g., `Bento Grid`, `cubic-bezier(0.22, 1, 0.36, 1)`, `Optimistic UI + SWR`).
 - **Observable Acceptance Criteria:** Checkable outcomes for tests, benchmarks, or multimodal/visual inspection (e.g., 8pt spacing rhythm, contrast hierarchy, zero layout shift during skeleton-to-data swap, p99 latency / idempotency guarantees).
 - **Avoid List:** Explicit anti-patterns derived from the user's negative cues.
