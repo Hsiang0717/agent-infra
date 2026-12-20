@@ -21,7 +21,7 @@ license: MIT
 * **[docs/](docs/)**: 設計哲學與架構演進文檔。
   * [GEMINI_DESIGN_RATIONALE.md](docs/GEMINI_DESIGN_RATIONALE.md): **GEMINI.md 設計哲學與架構演進全紀錄**。詳細記錄為何拋棄「防守拘束器」、Context 經濟學、多模態閉環與各極端情境決策邊界，供後續迭代延續理念。
 * **[plugins/](plugins/)**: 外掛整合套件（Antigravity Plugins）。
-  * [agy-enhancer](plugins/agy-enhancer/) (`v0.5.0`): 旗艦執行期增強與安全驗證核心（`SessionStart` / `PreInvocation` / `PreToolUse` / `Stop`），整合 AAEP 協議（含 `Intent-to-Spec Gate`）、精簡版 CLI 工具鏈、`verify-harness` 與 `intent-align` 雙技能、降噪版 Context Posture / Tab 縮排感知、專案記憶與驗證雷達、防作弊與結案驗證閘門、零噪音機密與破壞性指令護欄，以及本地 Telemetry (`--stats`)。
+  * [agy-enhancer](plugins/agy-enhancer/) (`v0.5.0`): 旗艦執行期增強與安全驗證核心（`SessionStart` / `PreInvocation` / `PreToolUse` / `Stop`），整合 AAEP 協議（含 `Intent-to-Spec Gate`）、精簡版 CLI 工具鏈、內建專家技能（`verify-harness`、`intent-align`）、降噪版 Context Posture / Tab 縮排感知、專案記憶與驗證雷達、防作弊與結案驗證閘門、零噪音機密與破壞性指令護欄，以及本地 Telemetry (`--stats`)。
   * [agy-ecl](plugins/agy-ecl/): 外部認知層（External Cognitive Layer），以單檔 `.agent/ecl.yaml` 與 `ast-grep` 維護跨模組因果鏈與架構不變量護盾。
   * [agy-handoff](plugins/agy-handoff/): Rust 原生開發的高密度 Session 軌跡交接外掛，自動打包當前上下文並寫入系統剪貼簿。
   * [git-agent-flow](plugins/git-agent-flow/): AAEP 原生輕量化 Conventional Commit 與分支保護工作流外掛，強制 main 主幹保護、專案風格自適應探測、非交互式歷史整頓與 `/smart-commit` 原生 Git 意圖聚類提交。
