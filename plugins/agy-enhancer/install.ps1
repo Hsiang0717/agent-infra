@@ -4,7 +4,7 @@ param(
     [switch]$Global,
     [switch]$SetupHelpers,
     [ValidatePattern('^\d+(?:\.\d+)?(?:[KkMm%])?$')]
-    [string]$AutoCompactOverride = '400K',
+    [string]$AutoCompactOverride = '280K',
     [switch]$SkipAutoCompactEnv
 )
 

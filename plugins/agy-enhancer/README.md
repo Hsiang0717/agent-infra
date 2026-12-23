@@ -25,7 +25,7 @@
 
 1. **Context Posture Governance（降噪版模型感知工作記憶體調度）**：
    * 以反向 64KB Seek 讀取最新 `PLANNER_RESPONSE` 的 `input_tokens + cache_read_tokens`，並依 `model_profiles`（first-match）套用不同模型的上下文上限。
-   * 未匹配 `model_profiles` 時預設 **NOMINAL**（`< 60%`，靜默）、**TIGHT**（`60% ~ 85%`）、**CRITICAL**（`>= 85%`）；內建 `model_profiles`（`orchestrator` / `neon` / `carbon` / `hydrogen`）採用 `65% / 88%`（`claude` 為 `65% / 85%`），皆受 `posture_cooldown_turns`（預設 **`25` 步**）節流，避免長對話反覆刷屏。
+   * 未匹配 `model_profiles` 時預設 **NOMINAL**（`< 55%`，靜默）、**TIGHT**（`55% ~ 80%`）、**CRITICAL**（`>= 80%`）；內建 `model_profiles`（`orchestrator` / `neon` / `helium` / `carbon` / `hydrogen` / `claude`）採分模型水位（`180K ~ 280K`、`55%~60% / 80%~84%`），皆受 `posture_cooldown_turns`（預設 **`25` 步**）節流，避免長對話反覆刷屏。
 2. **SessionStart 雙雷達（Project Memory + Verify Harness）**：
    * **Epistemic Memory Radar**：偵測 `.agents/memory/`（如 `pitfalls.md`）並於開局單次喚醒，提醒按需用 `rg` 查詢。
    * **Verify Harness Radar**：偵測專案根目錄 `Taskfile.yml` 的 `verify:*` 任務；若無 `Taskfile.yml` 則自動辨識技術棧（Rust / Node / Python / Go）提示搭配 `verifyj` 或 `verify-harness` 技能（不擅自建立檔案）。
@@ -82,7 +82,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 # 3. 執行黑箱煙霧測試（SessionStart / Anti-Bypass / Safety Guard / Telemetry Stats）
 task verify:smoke
 
-# 4. 全域安裝（同步 binary、rules、skills、自動合併新 config 區段、安裝 AgentHelpers 模組，並非破壞式設定預設 AGY_CLI_AUTO_COMPACT_OVERRIDE=400K）
+# 4. 全域安裝（同步 binary、rules、skills、自動合併新 config 區段、安裝 AgentHelpers 模組，並非破壞式設定預設 AGY_CLI_AUTO_COMPACT_OVERRIDE=280K）
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1 -Global
 #    （選配覆寫自動壓縮閾值：-AutoCompactOverride 250K；或略過環境變數設定：-SkipAutoCompactEnv）
 ```
@@ -97,7 +97,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
 {
   "context_limit": 200000,
   "posture_cooldown_turns": 25,
-  "thresholds": { "tight": 0.60, "critical": 0.85 },
+  "thresholds": { "tight": 0.55, "critical": 0.80 },
   "memory_radar": { "enabled": true },
   "slice_invariants": {
     "enabled": true,
@@ -120,11 +120,12 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\plugins\agy-enhancer\install.ps1
     "ask_destructive_commands": true
   },
   "model_profiles": [
-    { "match_pattern": "orchestrator", "context_limit": 350000, "thresholds": { "tight": 0.65, "critical": 0.88 } },
-    { "match_pattern": "neon",         "context_limit": 400000, "thresholds": { "tight": 0.65, "critical": 0.88 } },
-    { "match_pattern": "carbon",       "context_limit": 350000, "thresholds": { "tight": 0.65, "critical": 0.88 } },
-    { "match_pattern": "hydrogen",     "context_limit": 300000, "thresholds": { "tight": 0.65, "critical": 0.88 } },
-    { "match_pattern": "claude",       "context_limit": 300000, "thresholds": { "tight": 0.65, "critical": 0.85 } }
+    { "match_pattern": "orchestrator", "context_limit": 280000, "thresholds": { "tight": 0.57, "critical": 0.82 } },
+    { "match_pattern": "neon",         "context_limit": 250000, "thresholds": { "tight": 0.56, "critical": 0.82 } },
+    { "match_pattern": "carbon",       "context_limit": 200000, "thresholds": { "tight": 0.55, "critical": 0.80 } },
+    { "match_pattern": "helium",       "context_limit": 250000, "thresholds": { "tight": 0.60, "critical": 0.84 } },
+    { "match_pattern": "hydrogen",     "context_limit": 180000, "thresholds": { "tight": 0.55, "critical": 0.80 } },
+    { "match_pattern": "claude",       "context_limit": 200000, "thresholds": { "tight": 0.55, "critical": 0.80 } }
   ]
 }
 ```
