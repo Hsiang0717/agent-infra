@@ -33,7 +33,8 @@ OPTIONS:
                             (Works with --stdin, --set, and --last/--restore; clipboard & --save run first.)
     --open                  Implies --relay, and when running inside Herdr (HC_TERMINAL_SOCKET set),
                             spawns an independent visible `agy --conversation <id>` terminal.
-    --model <MODEL>         Optional model alias or ID for --relay (server defaults to "flash" if omitted).
+    --model <MODEL>         Optional model slug or display name for --relay (defaults to "gemini-helium-high";
+                            display names like "Gemini Neon (High)" are normalized to API slugs automatically).
     --title <TEXT>          Optional title for --relay (defaults to the handoff's first H1 heading).
     --project-id <ID>       Optional projectId override for --relay (defaults to current conversation's project).
     --session, -s <ID>      Specify an explicit session ID instead of auto-locating.
@@ -320,6 +321,7 @@ fn run_relay_or_exit(content: &str, opts: &relay::RelayOptions) {
         Ok(res) => {
             println!("✓ [agy-handoff] Relayed to new conversation: {}", res.conversation_id);
             println!("  Title:   {}", res.title);
+            println!("  Model:   {}", res.model);
             if let Some(ref pid) = res.project_id {
                 println!("  Project: {}", pid);
             }

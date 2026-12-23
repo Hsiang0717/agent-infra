@@ -4,6 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 const DEFAULT_TITLE: &str = "Session Handoff";
+const DEFAULT_RELAY_MODEL: &str = "gemini-helium-high";
 const MAX_TITLE_CHARS: usize = 80;
 
 #[derive(Debug, Default, Clone)]
@@ -28,6 +29,7 @@ pub struct RelayConfig {
 pub struct RelayResult {
     pub conversation_id: String,
     pub title: String,
+    pub model: String,
     pub project_id: Option<String>,
     pub resume_command: String,
     pub opened_terminal: Option<String>,
@@ -132,12 +134,19 @@ pub fn relay_handoff(
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| extract_title_from_handoff(content));
 
+    let resolved_model = opts
+        .model
+        .as_deref()
+        .map(normalize_model_id)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_RELAY_MODEL.to_string());
+
     let payload = build_create_payload(
         content,
         &title,
         project_id.as_deref(),
         inherited_env.as_deref(),
-        opts.model.as_deref(),
+        Some(&resolved_model),
     );
 
     let body = serde_json::to_string(&payload)
@@ -159,6 +168,7 @@ pub fn relay_handoff(
     Ok(RelayResult {
         conversation_id: new_id,
         title,
+        model: resolved_model,
         project_id,
         resume_command,
         opened_terminal,
@@ -214,6 +224,38 @@ pub fn build_create_payload(
     }
 
     Value::Object(obj)
+}
+
+/// Converts friendly display names (e.g. "Gemini Neon (High)") to CreateConversation slug IDs.
+/// Unknown strings pass through unchanged so new CLI model IDs continue to work verbatim.
+pub fn normalize_model_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    let key = trimmed.to_ascii_lowercase();
+    let mapped = match key.as_str() {
+        "gemini neon (high)" => "gemini-4-neon-high",
+        "gemini neon (xhigh)" => "gemini-4-neon-xhigh",
+        "gemini neon (medium)" => "gemini-4-neon-medium",
+        "gemini neon (low)" => "gemini-4-neon-low",
+        "gemini carbon (high)" => "gemini-4-carbon-high",
+        "gemini carbon (medium)" => "gemini-4-carbon-medium",
+        "gemini carbon (low)" => "gemini-4-carbon-low",
+        "gemini helium (high)" => "gemini-helium-high",
+        "gemini helium (xhigh)" => "gemini-helium-xhigh",
+        "gemini helium (medium)" => "gemini-helium-medium",
+        "gemini helium (low)" => "gemini-helium-low",
+        "gemini hydrogen (high)" => "gemini-4-hydrogen-high",
+        "gemini hydrogen (xhigh)" => "gemini-4-hydrogen-xhigh",
+        "gemini hydrogen (medium)" => "gemini-4-hydrogen-medium",
+        "gemini hydrogen (low)" => "gemini-4-hydrogen-low",
+        "orchestrator (neon)" => "gemini-pro-orchestrator-neon",
+        "orchestrator (carbon)" => "gemini-pro-orchestrator",
+        _ => return trimmed.to_string(),
+    };
+    mapped.to_string()
 }
 
 pub fn extract_title_from_handoff(content: &str) -> String {
@@ -394,5 +436,16 @@ mod tests {
     fn test_extract_title_truncates_long_heading() {
         let long_heading = format!("# [Session Handoff] {}", "a".repeat(120));
         assert_eq!(extract_title_from_handoff(&long_heading).chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn test_normalize_model_id() {
+        assert_eq!(normalize_model_id("Gemini Helium (High)"), "gemini-helium-high");
+        assert_eq!(normalize_model_id("gemini neon (xhigh)"), "gemini-4-neon-xhigh");
+        assert_eq!(normalize_model_id("Orchestrator (Neon)"), "gemini-pro-orchestrator-neon");
+        assert_eq!(normalize_model_id("Orchestrator (Carbon)"), "gemini-pro-orchestrator");
+        assert_eq!(normalize_model_id("gemini-4-carbon-high"), "gemini-4-carbon-high");
+        assert_eq!(normalize_model_id("claude-opus-5-5-high"), "claude-opus-5-5-high");
+        assert_eq!(normalize_model_id("   "), "");
     }
 }
