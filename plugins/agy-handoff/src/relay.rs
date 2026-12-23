@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 
 const DEFAULT_TITLE: &str = "Session Handoff";
 const DEFAULT_RELAY_MODEL: &str = "gemini-helium-high";
+const DEFAULT_MODEL_ENV: &str = "AGY_HANDOFF_DEFAULT_MODEL";
 const MAX_TITLE_CHARS: usize = 80;
 
 #[derive(Debug, Default, Clone)]
@@ -21,6 +22,7 @@ pub struct RelayConfig {
     pub csrf_token: String,
     pub conversation_id: Option<String>,
     pub env_project_id: Option<String>,
+    pub default_model: Option<String>,
     pub agy_exe: String,
     pub has_herdr: bool,
 }
@@ -86,6 +88,11 @@ pub fn load_config_from_env() -> Result<RelayConfig, String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let default_model = std::env::var(DEFAULT_MODEL_ENV)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     let agy_exe = std::env::var("ANTIGRAVITY_AGENTAPI_EXE")
         .ok()
         .map(|s| s.trim().to_string())
@@ -102,6 +109,7 @@ pub fn load_config_from_env() -> Result<RelayConfig, String> {
         csrf_token,
         conversation_id,
         env_project_id,
+        default_model,
         agy_exe,
         has_herdr,
     })
@@ -137,9 +145,9 @@ pub fn relay_handoff(
     let resolved_model = opts
         .model
         .as_deref()
-        .map(normalize_model_id)
+        .map(|s| normalize_model_id(s, &cfg.agy_exe))
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_RELAY_MODEL.to_string());
+        .unwrap_or_else(|| resolve_default_model(cfg.default_model.as_deref(), &cfg.agy_exe));
 
     let payload = build_create_payload(
         content,
@@ -226,36 +234,68 @@ pub fn build_create_payload(
     Value::Object(obj)
 }
 
-/// Converts friendly display names (e.g. "Gemini Neon (High)") to CreateConversation slug IDs.
-/// Unknown strings pass through unchanged so new CLI model IDs continue to work verbatim.
-pub fn normalize_model_id(raw: &str) -> String {
+/// Resolves the default relay model, honoring `AGY_HANDOFF_DEFAULT_MODEL` before
+/// falling back to `DEFAULT_RELAY_MODEL`.
+pub fn resolve_default_model(env_override: Option<&str>, agy_exe: &str) -> String {
+    env_override
+        .map(|s| normalize_model_id(s, agy_exe))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_RELAY_MODEL.to_string())
+}
+
+/// Parses `<slug>\t<Display Name>` lines emitted by `agy models`, skipping
+/// headers/blank lines and handling CRLF and extra surrounding whitespace.
+pub fn parse_agy_models_output(raw: &str) -> Vec<(String, String)> {
+    raw.lines()
+        .filter_map(|line| {
+            let (slug, display) = line.split_once('\t')?;
+            let slug = slug.trim();
+            let display = display.trim();
+            if slug.is_empty() || display.is_empty() {
+                return None;
+            }
+            Some((slug.to_string(), display.to_string()))
+        })
+        .collect()
+}
+
+fn looks_like_display_name(value: &str) -> bool {
+    value
+        .chars()
+        .any(|c| c.is_whitespace() || c == '(' || c == ')')
+}
+
+fn match_display_name(models: &[(String, String)], display_name: &str) -> Option<String> {
+    models
+        .iter()
+        .find(|(_, display)| display.eq_ignore_ascii_case(display_name))
+        .map(|(slug, _)| slug.clone())
+}
+
+fn lookup_model_slug_from_cli(display_name: &str, agy_exe: &str) -> Option<String> {
+    let output = Command::new(agy_exe).arg("models").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let models = parse_agy_models_output(&stdout);
+    match_display_name(&models, display_name)
+}
+
+/// Converts friendly display names (e.g. "Gemini Neon (High)") to CreateConversation
+/// slug IDs via `<agy_exe> models`. Slug-shaped inputs skip the subprocess call and pass
+/// through verbatim; lookup failures also fall back to the trimmed input.
+pub fn normalize_model_id(raw: &str, agy_exe: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return String::new();
     }
 
-    let key = trimmed.to_ascii_lowercase();
-    let mapped = match key.as_str() {
-        "gemini neon (high)" => "gemini-4-neon-high",
-        "gemini neon (xhigh)" => "gemini-4-neon-xhigh",
-        "gemini neon (medium)" => "gemini-4-neon-medium",
-        "gemini neon (low)" => "gemini-4-neon-low",
-        "gemini carbon (high)" => "gemini-4-carbon-high",
-        "gemini carbon (medium)" => "gemini-4-carbon-medium",
-        "gemini carbon (low)" => "gemini-4-carbon-low",
-        "gemini helium (high)" => "gemini-helium-high",
-        "gemini helium (xhigh)" => "gemini-helium-xhigh",
-        "gemini helium (medium)" => "gemini-helium-medium",
-        "gemini helium (low)" => "gemini-helium-low",
-        "gemini hydrogen (high)" => "gemini-4-hydrogen-high",
-        "gemini hydrogen (xhigh)" => "gemini-4-hydrogen-xhigh",
-        "gemini hydrogen (medium)" => "gemini-4-hydrogen-medium",
-        "gemini hydrogen (low)" => "gemini-4-hydrogen-low",
-        "orchestrator (neon)" => "gemini-pro-orchestrator-neon",
-        "orchestrator (carbon)" => "gemini-pro-orchestrator",
-        _ => return trimmed.to_string(),
-    };
-    mapped.to_string()
+    if !looks_like_display_name(trimmed) {
+        return trimmed.to_string();
+    }
+
+    lookup_model_slug_from_cli(trimmed, agy_exe).unwrap_or_else(|| trimmed.to_string())
 }
 
 pub fn extract_title_from_handoff(content: &str) -> String {
@@ -439,13 +479,61 @@ mod tests {
     }
 
     #[test]
-    fn test_normalize_model_id() {
-        assert_eq!(normalize_model_id("Gemini Helium (High)"), "gemini-helium-high");
-        assert_eq!(normalize_model_id("gemini neon (xhigh)"), "gemini-4-neon-xhigh");
-        assert_eq!(normalize_model_id("Orchestrator (Neon)"), "gemini-pro-orchestrator-neon");
-        assert_eq!(normalize_model_id("Orchestrator (Carbon)"), "gemini-pro-orchestrator");
-        assert_eq!(normalize_model_id("gemini-4-carbon-high"), "gemini-4-carbon-high");
-        assert_eq!(normalize_model_id("claude-opus-5-5-high"), "claude-opus-5-5-high");
-        assert_eq!(normalize_model_id("   "), "");
+    fn test_parse_agy_models_output() {
+        let sample = concat!(
+            "Fetching available models...\r\n",
+            "\r\n",
+            "  gemini-4-neon-high \t  Gemini Neon (High)  \r\n",
+            "gemini-helium-high\tGemini Helium (High)\n",
+            "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n",
+            "malformed-line-without-tab\n",
+            "\tMissing Slug\n",
+            "missing-display\t   \n",
+        );
+
+        let parsed = parse_agy_models_output(sample);
+        assert_eq!(
+            parsed,
+            vec![
+                ("gemini-4-neon-high".to_string(), "Gemini Neon (High)".to_string()),
+                ("gemini-helium-high".to_string(), "Gemini Helium (High)".to_string()),
+                ("gemini-pro-orchestrator-neon".to_string(), "Orchestrator (Neon)".to_string()),
+            ]
+        );
+        assert_eq!(
+            match_display_name(&parsed, "gemini neon (high)"),
+            Some("gemini-4-neon-high".to_string())
+        );
+        assert_eq!(
+            match_display_name(&parsed, "ORCHESTRATOR (NEON)"),
+            Some("gemini-pro-orchestrator-neon".to_string())
+        );
+        assert_eq!(match_display_name(&parsed, "Unknown Model (Low)"), None);
+    }
+
+    #[test]
+    fn test_normalize_model_id_passthrough_and_fallback() {
+        let missing_exe = "nonexistent-agy-exe-for-unit-test";
+        // Slug inputs skip subprocess invocation and pass through trimmed
+        assert_eq!(normalize_model_id("gemini-4-carbon-high", missing_exe), "gemini-4-carbon-high");
+        assert_eq!(normalize_model_id("  claude-opus-5-5-high  ", missing_exe), "claude-opus-5-5-high");
+        // Display-name inputs fall back to trimmed raw text if CLI lookup fails
+        assert_eq!(normalize_model_id("  Gemini Helium (High)  ", missing_exe), "Gemini Helium (High)");
+        assert_eq!(normalize_model_id("   ", missing_exe), "");
+    }
+
+    #[test]
+    fn test_resolve_default_model() {
+        let missing_exe = "nonexistent-agy-exe-for-unit-test";
+        assert_eq!(resolve_default_model(None, missing_exe), DEFAULT_RELAY_MODEL);
+        assert_eq!(resolve_default_model(Some("   "), missing_exe), DEFAULT_RELAY_MODEL);
+        assert_eq!(
+            resolve_default_model(Some("  claude-opus-5-5-high "), missing_exe),
+            "claude-opus-5-5-high"
+        );
+        assert_eq!(
+            resolve_default_model(Some("Gemini Neon (High)"), missing_exe),
+            "Gemini Neon (High)"
+        );
     }
 }

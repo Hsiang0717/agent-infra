@@ -33,8 +33,8 @@ OPTIONS:
                             (Works with --stdin, --set, and --last/--restore; clipboard & --save run first.)
     --open                  Implies --relay, and when running inside Herdr (HC_TERMINAL_SOCKET set),
                             spawns an independent visible `agy --conversation <id>` terminal.
-    --model <MODEL>         Optional model slug or display name for --relay (defaults to "gemini-helium-high";
-                            display names like "Gemini Neon (High)" are normalized to API slugs automatically).
+    --model <MODEL>         Optional model slug or display name for --relay (defaults to AGY_HANDOFF_DEFAULT_MODEL
+                            or "gemini-helium-high"; display names are resolved via `agy models`).
     --title <TEXT>          Optional title for --relay (defaults to the handoff's first H1 heading).
     --project-id <ID>       Optional projectId override for --relay (defaults to current conversation's project).
     --session, -s <ID>      Specify an explicit session ID instead of auto-locating.

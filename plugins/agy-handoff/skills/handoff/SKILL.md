@@ -30,12 +30,12 @@ Execute this skill when the user invokes `/handoff` or requests handing off the 
    - `--save` writes both a timestamped archive (`~/.gemini/antigravity-cli/handoffs/<UTC>_<project>.md`, auto-pruned to the latest 20 files) and `latest.md` without polluting the project Git working tree, so accidentally overwriting the clipboard never loses the handoff.
    - `--relay` calls `ConversationService/CreateConversation` to immediately create a new conversation seeded with the handoff prompt (inheriting `projectId` and deriving the title from the first `# ` heading, tagged `handoff`). Clipboard write and `--save` **always execute before `--relay`**, so any API error leaves the handoff intact for manual `Ctrl+V` or `handoff --last`.
    - `--open` automatically opens an independent visible `agy --conversation <new-id>` terminal when running inside Herdr (`HC_TERMINAL_SOCKET` set, `--no-parent --outlive-parent`); outside Herdr it prints the exact `agy --conversation <new-id>` resume command.
-   - **Automatic next-session model selection (always pass `--model`)**: Never leave `--model` to legacy server default `"flash"`. Unless the user explicitly names a model, choose based on Section 5 ("Immediate Next Steps") and pass `--model <slug>` (display names are also normalized by `handoff.exe`):
-     - Trivial reads, doc tweaks, running existing tests, or quick verification → `gemini-helium-low` or `gemini-helium-medium`
-     - Routine implementation, surgical fixes, and iterative coding/testing → `gemini-helium-high` *(CLI fallback default)*
-     - Cross-module design, multi-file refactor, or tricky debugging → `gemini-4-neon-high`
-     - Long-horizon architecture, security-critical audits, or stuck hard root-cause → `gemini-4-carbon-high`
-     - Mixed planner+executor continuation in one window → `gemini-pro-orchestrator-neon` (or `gemini-pro-orchestrator`)
+   - **Automatic next-session model selection (always pass `--model`)**: Never leave `--model` to legacy server default `"flash"`. Unless the user explicitly names a model, choose by role tier based on Section 5 ("Immediate Next Steps") and pass `--model <slug>` (run `agy models` if unsure of the exact current slug; display names are also resolved dynamically via `agy models` by `handoff.exe`, and `AGY_HANDOFF_DEFAULT_MODEL` overrides the CLI fallback default):
+     - **Light** (trivial reads, doc tweaks, running existing tests, quick verification) → e.g. `gemini-helium-low` or `gemini-helium-medium`
+     - **Standard** (routine implementation, surgical fixes, iterative coding/testing) → e.g. `gemini-helium-high` *(CLI fallback default)*
+     - **Complex** (cross-module design, multi-file refactor, tricky debugging) → e.g. `gemini-4-neon-high`
+     - **Architecture / Deep Audit** (long-horizon design, security-critical review, stuck root-cause) → e.g. `gemini-4-carbon-high`
+     - **Orchestrator** (mixed planner+executor continuation in one window) → e.g. `gemini-pro-orchestrator-neon` (or `gemini-pro-orchestrator`)
    - **Single-writer invariant**: Once `--relay` succeeds, do **NOT** make any further file edits or git operations in this session, so the outgoing and incoming agents never race on the working tree.
    - **CRITICAL**: Never use double-quoted `@" ... "@`, which silently expands and corrupts `$variables` and `$(...)` subexpressions inside code snippets.
    - *Tip*: Manual `handoff` with no arguments still copies only the latest raw `PLANNER_RESPONSE` to the clipboard without creating a file. To re-copy or re-relay the latest saved handoff later, run `handoff --last` or `handoff --last --relay --open`.

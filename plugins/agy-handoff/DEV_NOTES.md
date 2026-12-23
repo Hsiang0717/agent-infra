@@ -29,14 +29,11 @@ Do **not** assume both Antigravity orchestration surfaces accept the same model 
 4. **Herdr auto-open (`--open`)**: When `HC_TERMINAL_SOCKET` is set, spawns `hc run --bg --no-parent --outlive-parent --no-notify --name relay-<shortid> --cwd <cwd> <agy_exe> --conversation <new-id>`.
 5. **Single-writer invariant**: Once `--relay` succeeds, the outgoing session must stop modifying files or running git mutations.
 
-## 4. Model-Churn Future-Proofing Backlog (Next Task)
-Currently `src/relay.rs` has a hardcoded `DEFAULT_RELAY_MODEL` (`"gemini-helium-high"`) and a hardcoded display-name → slug `match` table in `normalize_model_id`. Unknown slugs already pass through verbatim.
-
-Recommended minimal follow-up refactor (zero recompile on future model launches):
-1. **Env override for default model**: Read `AGY_HANDOFF_DEFAULT_MODEL` first before falling back to `DEFAULT_RELAY_MODEL` (normalized via the resolver below).
-2. **Dynamic `agy models` lookup**: In `normalize_model_id`, only invoke `<agy_exe> models` when the input does **not** look like a slug (e.g. contains whitespace or parentheses), parse `<slug>\t<Display Name>` lines case-insensitively, and return the matching slug; fall back to the raw input on failure. Remove the hardcoded match table.
-3. **Keep `SKILL.md` role-tiered**: Define Light / Standard / Complex / Architecture tiers and note "run `agy models` if unsure of the exact current slug".
-4. **Unit tests**: Add parser tests for `<slug>\t<Display Name>` output (including header line `"Fetching available models..."` and extra whitespace/CRLF) plus env-override behavior.
+## 4. Model Resolution Design (Zero-Recompile Future-Proofing)
+1. **Env override for default model**: `load_config_from_env()` reads `AGY_HANDOFF_DEFAULT_MODEL` before `resolve_default_model()` falls back to `DEFAULT_RELAY_MODEL` (`"gemini-helium-high"`).
+2. **Dynamic `agy models` lookup**: `normalize_model_id(raw, agy_exe)` invokes `<agy_exe> models` **only** when the trimmed input looks like a display name (contains whitespace or parentheses). Slug-shaped inputs skip the subprocess and pass through verbatim. `parse_agy_models_output()` parses `<slug>\t<Display Name>` lines case-insensitively (skipping headers like `"Fetching available models..."` and tolerating CRLF/extra whitespace), and lookup failures fall back to the trimmed raw input.
+3. **Role-tiered `SKILL.md`**: Defines Light / Standard / Complex / Architecture / Orchestrator tiers with current slug examples and instructs querying `agy models` when unsure.
+4. **Unit tests**: Cover `parse_agy_models_output` (header, CRLF, whitespace, malformed lines), case-insensitive display-name matching, slug passthrough / missing-CLI fallback, and `resolve_default_model`.
 
 ## 5. Verification Harness
 ```powershell
