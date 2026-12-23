@@ -67,6 +67,15 @@ if (-not $SkipGlobal) {
             Copy-Item -Path (Join-Path $skillsSrc '*') -Destination $globalSkillsDir -Recurse -Force
         }
 
+        $workflowsSrc = Join-Path $pluginRoot 'workflows'
+        $globalWorkflowsDir = Join-Path $globalPluginDir 'workflows'
+        if (Test-Path -LiteralPath $workflowsSrc) {
+            if (-not (Test-Path -LiteralPath $globalWorkflowsDir)) {
+                New-Item -ItemType Directory -Path $globalWorkflowsDir -Force | Out-Null
+            }
+            Copy-Item -Path (Join-Path $workflowsSrc '*') -Destination $globalWorkflowsDir -Recurse -Force
+        }
+
         # Prune stale source/build artifacts that do not belong in the deployed plugin directory
         foreach ($stale in @('Cargo.toml', 'Cargo.lock', '.gitignore', 'src', 'target')) {
             $stalePath = Join-Path $globalPluginDir $stale

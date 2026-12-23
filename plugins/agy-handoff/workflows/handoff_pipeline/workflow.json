@@ -1,0 +1,72 @@
+{
+  "name": "handoff-pipeline",
+  "description": "Anti-bloat 4-stage workflow (Discover -> Plan -> Implement -> Verify) passing only structured 5-section Handoff JSON between fresh agents.",
+  "entry": "workflow.py",
+  "args": {
+    "type": "object",
+    "properties": {
+      "goal": {
+        "type": "string",
+        "description": "Primary task objective and acceptance criteria."
+      },
+      "scope": {
+        "type": "string",
+        "description": "Optional directory, module, or file hint."
+      },
+      "verify_cmd": {
+        "type": "string",
+        "description": "Optional explicit verification command to run in the Verify stage."
+      },
+      "dry_run": {
+        "type": "boolean",
+        "description": "When true, stop after Discover and Plan without modifying files.",
+        "default": false
+      },
+      "max_fix_rounds": {
+        "type": "integer",
+        "description": "Maximum fresh Fix -> Verify retry rounds on failure (0 disables).",
+        "default": 1,
+        "minimum": 0
+      },
+      "discover_model": {
+        "type": "string",
+        "description": "Model tier for Discover stage.",
+        "default": "flash"
+      },
+      "plan_model": {
+        "type": "string",
+        "description": "Model tier for Plan stage.",
+        "default": "inherit"
+      },
+      "implement_model": {
+        "type": "string",
+        "description": "Model tier for Implement and Fix stages.",
+        "default": "inherit"
+      },
+      "verify_model": {
+        "type": "string",
+        "description": "Model tier for Verify stage.",
+        "default": "flash"
+      },
+      "max_tokens": {
+        "type": "integer",
+        "description": "Total token ceiling (includes cache_read_tokens).",
+        "default": 1500000,
+        "minimum": 1
+      },
+      "max_agents": {
+        "type": "integer",
+        "description": "Maximum number of distinct agents spawned.",
+        "default": 6,
+        "minimum": 1
+      },
+      "max_seconds": {
+        "type": "integer",
+        "description": "Wall-clock timeout in seconds.",
+        "default": 900,
+        "minimum": 1
+      }
+    },
+    "required": ["goal"]
+  }
+}
