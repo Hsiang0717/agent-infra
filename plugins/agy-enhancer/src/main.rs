@@ -1027,44 +1027,55 @@ mod tests {
         let raw_json = include_str!("../config.json");
         let base_cfg: MonitorConfig = serde_json::from_str(raw_json).expect("config.json should deserialize cleanly");
 
-        // Unmatched or missing model retains base defaults (200k / 0.60 / 0.85)
+        // Unmatched or missing model retains base defaults (200k / 0.55 / 0.80)
         let default_resolved = base_cfg.resolve_for_model(Some("Gemini 3.8 Flash"));
         assert_eq!(default_resolved.context_limit, 200_000);
-        assert!(build_semantic_message(180_000, &default_resolved).contains("CRITICAL"));
+        assert!(build_semantic_message(105_000, &default_resolved).is_empty());
+        assert!(build_semantic_message(115_000, &default_resolved).contains("TIGHT"));
+        assert!(build_semantic_message(165_000, &default_resolved).contains("CRITICAL"));
 
-        // Orchestrator precedes Neon/Carbon so "Orchestrator (Neon)" resolves to orchestrator (350k)
+        // Orchestrator precedes Neon/Carbon so "Orchestrator (Neon)" resolves to orchestrator (280k / 0.57 / 0.82)
         let orch_resolved = base_cfg.resolve_for_model(Some("Orchestrator (Neon)"));
-        assert_eq!(orch_resolved.context_limit, 350_000);
-        assert!(build_semantic_message(200_000, &orch_resolved).is_empty());
-        assert!(build_semantic_message(235_000, &orch_resolved).contains("TIGHT"));
+        assert_eq!(orch_resolved.context_limit, 280_000);
+        assert!(build_semantic_message(150_000, &orch_resolved).is_empty());
+        assert!(build_semantic_message(165_000, &orch_resolved).contains("TIGHT"));
+        assert!(build_semantic_message(235_000, &orch_resolved).contains("CRITICAL"));
 
-        // Neon resolves to 400k calibrated posture
+        // Neon resolves to 250k / 0.56 / 0.82 (warns well below ~256K compaction ceiling)
         let neon_resolved = base_cfg.resolve_for_model(Some("Gemini 4 Neon (High)"));
-        assert_eq!(neon_resolved.context_limit, 400_000);
-        assert!(build_semantic_message(240_000, &neon_resolved).is_empty());
-        assert!(build_semantic_message(270_000, &neon_resolved).contains("TIGHT"));
-        assert!(build_semantic_message(360_000, &neon_resolved).contains("CRITICAL"));
+        assert_eq!(neon_resolved.context_limit, 250_000);
+        assert!(build_semantic_message(130_000, &neon_resolved).is_empty());
+        assert!(build_semantic_message(145_000, &neon_resolved).contains("TIGHT"));
+        assert!(build_semantic_message(210_000, &neon_resolved).contains("CRITICAL"));
 
-        // Carbon resolves to 350k calibrated posture
+        // Carbon resolves to 200k / 0.55 / 0.80 (tight budget for highest-cost deep reasoning)
         let carbon_resolved = base_cfg.resolve_for_model(Some("Gemini 4 Carbon (High)"));
-        assert_eq!(carbon_resolved.context_limit, 350_000);
+        assert_eq!(carbon_resolved.context_limit, 200_000);
+        assert!(build_semantic_message(165_000, &carbon_resolved).contains("CRITICAL"));
 
-        // Hydrogen model matches case-insensitively and shifts to calibrated 300k posture
+        // Helium resolves to 250k / 0.60 / 0.84 (efficient executor with disciplined reads)
+        let helium_resolved = base_cfg.resolve_for_model(Some("Gemini Helium (High)"));
+        assert_eq!(helium_resolved.context_limit, 250_000);
+        assert!(build_semantic_message(145_000, &helium_resolved).is_empty());
+        assert!(build_semantic_message(155_000, &helium_resolved).contains("TIGHT"));
+        assert!(build_semantic_message(215_000, &helium_resolved).contains("CRITICAL"));
+
+        // Hydrogen model matches case-insensitively and shifts to compact 180k / 0.55 / 0.80 posture
         let hydrogen_resolved = base_cfg.resolve_for_model(Some("Gemini 4 Hydrogen (High)"));
-        assert_eq!(hydrogen_resolved.context_limit, 300_000);
-        assert!(build_semantic_message(180_000, &hydrogen_resolved).is_empty());
-        let tight_msg = build_semantic_message(200_000, &hydrogen_resolved);
+        assert_eq!(hydrogen_resolved.context_limit, 180_000);
+        assert!(build_semantic_message(95_000, &hydrogen_resolved).is_empty());
+        let tight_msg = build_semantic_message(105_000, &hydrogen_resolved);
         assert!(tight_msg.contains("TIGHT"));
-        let crit_msg = build_semantic_message(270_000, &hydrogen_resolved);
+        let crit_msg = build_semantic_message(150_000, &hydrogen_resolved);
         assert!(crit_msg.contains("CRITICAL"));
         assert!(!crit_msg.contains("converge directly"));
         // Unoverridden fields remain intact
         assert!(hydrogen_resolved.memory_radar.enabled);
         assert!(hydrogen_resolved.slice_invariants.enabled);
 
-        // Claude 5.5 resolves to 300k / 0.65 / 0.85
+        // Claude 5.5 resolves to 200k / 0.55 / 0.80
         let claude_resolved = base_cfg.resolve_for_model(Some("Claude Opus 5.5 (High)"));
-        assert_eq!(claude_resolved.context_limit, 300_000);
-        assert!(build_semantic_message(260_000, &claude_resolved).contains("CRITICAL"));
+        assert_eq!(claude_resolved.context_limit, 200_000);
+        assert!(build_semantic_message(165_000, &claude_resolved).contains("CRITICAL"));
     }
 }

@@ -27,6 +27,26 @@ run_workflow(
 Or via slash command in chat:
 - `/run-workflow 用 handoff_pipeline 執行：<任務目標>（dry_run=true 可先只跑調研與規劃）`
 
+## Model Selection
+
+`run_workflow` rejects CLI slug IDs (such as `gemini-4-hydrogen-low`) and accepts:
+- **Tier aliases**: `inherit`, `flash_lite`, `flash`, `pro`
+- **Display names**:
+  - `Gemini Neon (Low | Medium | High | XHigh)`
+  - `Gemini Carbon (Low | Medium | High)`
+  - `Gemini Helium (Low | Medium | High | XHigh)`
+  - `Gemini Hydrogen (Low | Medium | High | XHigh)`
+  - `Orchestrator (Neon | Carbon)`
+
+### Recommended Presets
+
+- **Daily balanced** (mirrors Orchestrator across isolated stages):
+  `discover_model="Gemini Helium (Low)"`, `plan_model="Gemini Neon (High)"`, `implement_model="Gemini Helium (High)"`, `verify_model="Gemini Helium (Low)"`
+- **High-complexity / refactor / security**:
+  `discover_model="Gemini Helium (Medium)"`, `plan_model="Gemini Carbon (High)"`, `implement_model="Gemini Neon (High)"`, `verify_model="Gemini Helium (Medium)"`
+- **Fast low-cost batch**:
+  `discover_model="Gemini Helium (Low)"`, `plan_model="Gemini Helium (Low)"`, `implement_model="Gemini Helium (Medium)"`, `verify_model="Gemini Helium (Low)"`
+
 ## Notes
 - `max_tokens` counts `total_tokens` (`input + output + cache_read_tokens`), paired with `max_agents` and `max_seconds`.
 - On `max_fix_rounds = 1` (default), a single failed verification spawns a fresh Fix agent followed by one re-verification. Raise `max_agents` if you increase `max_fix_rounds` beyond `1` (4 base stages + `2 * max_fix_rounds`).

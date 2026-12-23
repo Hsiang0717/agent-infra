@@ -30,22 +30,22 @@
       },
       "discover_model": {
         "type": "string",
-        "description": "Model tier for Discover stage.",
+        "description": "Model tier (inherit, flash_lite, flash, pro) or display name (e.g. 'Gemini Helium (Low)') for Discover stage.",
         "default": "flash"
       },
       "plan_model": {
         "type": "string",
-        "description": "Model tier for Plan stage.",
+        "description": "Model tier (inherit, flash_lite, flash, pro) or display name (e.g. 'Gemini Neon (High)', 'Gemini Carbon (High)') for Plan stage.",
         "default": "inherit"
       },
       "implement_model": {
         "type": "string",
-        "description": "Model tier for Implement and Fix stages.",
+        "description": "Model tier (inherit, flash_lite, flash, pro) or display name (e.g. 'Gemini Helium (High)', 'Gemini Neon (High)') for Implement and Fix stages.",
         "default": "inherit"
       },
       "verify_model": {
         "type": "string",
-        "description": "Model tier for Verify stage.",
+        "description": "Model tier (inherit, flash_lite, flash, pro) or display name (e.g. 'Gemini Helium (Low)') for Verify stage.",
         "default": "flash"
       },
       "max_tokens": {
