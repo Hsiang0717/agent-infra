@@ -50,4 +50,4 @@ Or via slash command in chat:
 ## Notes
 - `max_tokens` counts `total_tokens` (`input + output + cache_read_tokens`), paired with `max_agents` and `max_seconds`.
 - On `max_fix_rounds = 1` (default), a single failed verification spawns a fresh Fix agent followed by one re-verification. Raise `max_agents` if you increase `max_fix_rounds` beyond `1` (4 base stages + `2 * max_fix_rounds`).
-- For interactive multi-turn continuation across separate main sessions, use `/handoff` (`handoff --stdin --save --relay --open`).
+- For user-assisted interactive handoff across separate main sessions, use `/handoff` (`handoff --stdin --save --model <slug>`), which copies the pure prompt to the clipboard and prints a standalone `agy ... -i "..."` command.
