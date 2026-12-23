@@ -1,4 +1,5 @@
 mod clipboard;
+mod relay;
 mod session;
 mod storage;
 mod transcript;
@@ -28,6 +29,13 @@ OPTIONS:
     --save                  Also persist the handoff text to ~/.gemini/antigravity-cli/handoffs/
                             (only applies to --stdin and --set; manual default mode never writes files).
     --project <NAME>        Optional project label used in the saved filename (defaults to CWD name).
+    --relay                 Create a new conversation seeded with the handoff text via ConversationService.
+                            (Works with --stdin, --set, and --last/--restore; clipboard & --save run first.)
+    --open                  Implies --relay, and when running inside Herdr (HC_TERMINAL_SOCKET set),
+                            spawns an independent visible `agy --conversation <id>` terminal.
+    --model <MODEL>         Optional model alias or ID for --relay (server defaults to "flash" if omitted).
+    --title <TEXT>          Optional title for --relay (defaults to the handoff's first H1 heading).
+    --project-id <ID>       Optional projectId override for --relay (defaults to current conversation's project).
     --session, -s <ID>      Specify an explicit session ID instead of auto-locating.
     --print, -p             Print the content to stdout in addition to clipboard.
     --help, -h              Show this help message.
@@ -44,6 +52,8 @@ fn main() {
     let mut read_stdin = false;
     let mut save_to_disk = false;
     let mut restore_last = false;
+    let mut do_relay = false;
+    let mut relay_opts = relay::RelayOptions::default();
     let mut print_stdout = false;
 
     let mut i = 1;
@@ -80,11 +90,45 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            "--model" => {
+                if i + 1 < args.len() {
+                    relay_opts.model = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --model requires a model alias or ID argument.");
+                    std::process::exit(1);
+                }
+            }
+            "--title" => {
+                if i + 1 < args.len() {
+                    relay_opts.title = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --title requires a title argument.");
+                    std::process::exit(1);
+                }
+            }
+            "--project-id" => {
+                if i + 1 < args.len() {
+                    relay_opts.project_id = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --project-id requires a project ID argument.");
+                    std::process::exit(1);
+                }
+            }
             "--stdin" => {
                 read_stdin = true;
             }
             "--save" => {
                 save_to_disk = true;
+            }
+            "--relay" => {
+                do_relay = true;
+            }
+            "--open" => {
+                do_relay = true;
+                relay_opts.open_terminal = true;
             }
             "--last" | "--restore" => {
                 restore_last = true;
@@ -101,7 +145,7 @@ fn main() {
         i += 1;
     }
 
-    // Branch 0: Restore latest saved handoff to clipboard
+    // Branch 0: Restore latest saved handoff to clipboard (and optionally relay)
     if restore_last {
         let app_data_dir = session::get_app_data_dir();
         let (path, content) = match storage::load_latest_handoff(&app_data_dir) {
@@ -126,6 +170,9 @@ fn main() {
             content.chars().count(),
             path.display()
         );
+        if do_relay {
+            run_relay_or_exit(&content, &relay_opts);
+        }
         return;
     }
 
@@ -171,6 +218,9 @@ fn main() {
             println!("  Saved:  {}", s.archive_path.display());
             println!("  Latest: {}", s.latest_path.display());
         }
+        if do_relay {
+            run_relay_or_exit(&buffer, &relay_opts);
+        }
         return;
     }
 
@@ -209,6 +259,9 @@ fn main() {
         if let Some(s) = saved {
             println!("  Saved:  {}", s.archive_path.display());
             println!("  Latest: {}", s.latest_path.display());
+        }
+        if do_relay {
+            run_relay_or_exit(&text, &relay_opts);
         }
         return;
     }
@@ -249,4 +302,40 @@ fn main() {
         extracted.step_index,
         extracted.content.chars().count()
     );
+    if do_relay {
+        run_relay_or_exit(&extracted.content, &relay_opts);
+    }
+}
+
+fn run_relay_or_exit(content: &str, opts: &relay::RelayOptions) {
+    let cfg = match relay::load_config_from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            std::process::exit(1);
+        }
+    };
+
+    match relay::relay_handoff(content, opts, &cfg) {
+        Ok(res) => {
+            println!("✓ [agy-handoff] Relayed to new conversation: {}", res.conversation_id);
+            println!("  Title:   {}", res.title);
+            if let Some(ref pid) = res.project_id {
+                println!("  Project: {}", pid);
+            }
+            println!("  Resume:  {}", res.resume_command);
+            if let Some(ref term) = res.opened_terminal {
+                println!("  Herdr:   opened terminal '{}'", term);
+            } else if opts.open_terminal && !cfg.has_herdr {
+                println!("  Herdr:   not detected (HC_TERMINAL_SOCKET unset); use the Resume command above.");
+            }
+        }
+        Err(e) => {
+            eprintln!(
+                "Error relaying handoff (clipboard & any saved copy remain intact): {}",
+                e
+            );
+            std::process::exit(1);
+        }
+    }
 }
