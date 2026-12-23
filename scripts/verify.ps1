@@ -27,6 +27,7 @@ try {
             'profile/AgentHelpers.psm1',
             'profile/install-module.ps1',
             'plugins/agy-enhancer/install.ps1',
+            'plugins/agy-handoff/install.ps1',
             'scripts/verify.ps1'
         )
         foreach ($f in $files) {

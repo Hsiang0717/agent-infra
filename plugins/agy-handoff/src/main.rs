@@ -1,9 +1,11 @@
 mod clipboard;
+mod model;
 mod session;
 mod storage;
 mod transcript;
 
 use std::io::{self, Read};
+use std::path::Path;
 
 fn print_help() {
     println!(
@@ -22,17 +24,41 @@ MODES:
     --stdin                 Read text from standard input and write to clipboard.
                             Example: cat memo.md | agy-handoff --stdin
 
-    --last, --restore       Restore the latest saved handoff file back to the clipboard.
+    --last, --restore       Restore the latest saved handoff file back to the clipboard
+                            and print a ready-to-run `agy` command.
 
 OPTIONS:
     --save                  Also persist the handoff text to ~/.gemini/antigravity-cli/handoffs/
-                            (only applies to --stdin and --set; manual default mode never writes files).
+                            and print a ready-to-run `agy` command referencing the saved file.
+                            (Only applies to --stdin and --set; manual default mode never writes files.)
     --project <NAME>        Optional project label used in the saved filename (defaults to CWD name).
+    --model <MODEL>         Optional model slug or display name for the printed `agy` command
+                            (defaults to AGY_HANDOFF_DEFAULT_MODEL or "gemini-helium-high";
+                            display names are resolved via `agy models`).
+    --mode <MODE>           Optional execution mode passed to `--mode` in the printed `agy` command
+                            (e.g. accept-edits, auto, plan).
+    --project-id <ID>       Optional project ID/name passed to `--project` in the printed `agy` command.
     --session, -s <ID>      Specify an explicit session ID instead of auto-locating.
     --print, -p             Print the content to stdout in addition to clipboard.
     --help, -h              Show this help message.
 "#
     );
+}
+
+fn print_launch_command(
+    handoff_path: &Path,
+    explicit_model: Option<&str>,
+    project_id: Option<&str>,
+    mode: Option<&str>,
+) {
+    let resolved_model = model::resolve_model_from_env(explicit_model);
+    let cmd = model::format_agy_command(&model::CommandOptions {
+        handoff_path,
+        model: &resolved_model,
+        project_id,
+        mode,
+    });
+    println!("  Command: {}", cmd);
 }
 
 fn main() {
@@ -41,6 +67,9 @@ fn main() {
     let mut explicit_session: Option<String> = None;
     let mut explicit_text: Option<String> = None;
     let mut explicit_project: Option<String> = None;
+    let mut explicit_model: Option<String> = None;
+    let mut explicit_mode: Option<String> = None;
+    let mut explicit_project_id: Option<String> = None;
     let mut read_stdin = false;
     let mut save_to_disk = false;
     let mut restore_last = false;
@@ -77,6 +106,33 @@ fn main() {
                     i += 1;
                 } else {
                     eprintln!("Error: --project requires a name argument.");
+                    std::process::exit(1);
+                }
+            }
+            "--model" => {
+                if i + 1 < args.len() {
+                    explicit_model = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --model requires a model slug or display name argument.");
+                    std::process::exit(1);
+                }
+            }
+            "--mode" => {
+                if i + 1 < args.len() {
+                    explicit_mode = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --mode requires a mode argument (accept-edits, auto, plan).");
+                    std::process::exit(1);
+                }
+            }
+            "--project-id" => {
+                if i + 1 < args.len() {
+                    explicit_project_id = Some(args[i + 1].clone());
+                    i += 1;
+                } else {
+                    eprintln!("Error: --project-id requires a project ID argument.");
                     std::process::exit(1);
                 }
             }
@@ -122,9 +178,15 @@ fn main() {
         }
 
         println!(
-            "✓ [agy-handoff] Restored latest handoff to clipboard ({} chars)\n  Source: {}",
+            "✓ [agy-handoff] Restored latest handoff to clipboard ({} chars)\n  Source:  {}",
             content.chars().count(),
             path.display()
+        );
+        print_launch_command(
+            &path,
+            explicit_model.as_deref(),
+            explicit_project_id.as_deref(),
+            explicit_mode.as_deref(),
         );
         return;
     }
@@ -154,7 +216,10 @@ fn main() {
         if let Err(e) = clipboard::copy_to_clipboard(&buffer) {
             eprintln!("Error copying to clipboard: {}", e);
             if let Some(ref s) = saved {
-                eprintln!("  Saved copy is still available at: {}", s.archive_path.display());
+                eprintln!(
+                    "  Saved copy is still available at: {}",
+                    s.archive_path.display()
+                );
             }
             std::process::exit(1);
         }
@@ -168,8 +233,14 @@ fn main() {
             buffer.chars().count()
         );
         if let Some(s) = saved {
-            println!("  Saved:  {}", s.archive_path.display());
-            println!("  Latest: {}", s.latest_path.display());
+            println!("  Saved:   {}", s.archive_path.display());
+            println!("  Latest:  {}", s.latest_path.display());
+            print_launch_command(
+                &s.archive_path,
+                explicit_model.as_deref(),
+                explicit_project_id.as_deref(),
+                explicit_mode.as_deref(),
+            );
         }
         return;
     }
@@ -193,7 +264,10 @@ fn main() {
         if let Err(e) = clipboard::copy_to_clipboard(&text) {
             eprintln!("Error copying to clipboard: {}", e);
             if let Some(ref s) = saved {
-                eprintln!("  Saved copy is still available at: {}", s.archive_path.display());
+                eprintln!(
+                    "  Saved copy is still available at: {}",
+                    s.archive_path.display()
+                );
             }
             std::process::exit(1);
         }
@@ -207,8 +281,14 @@ fn main() {
             text.chars().count()
         );
         if let Some(s) = saved {
-            println!("  Saved:  {}", s.archive_path.display());
-            println!("  Latest: {}", s.latest_path.display());
+            println!("  Saved:   {}", s.archive_path.display());
+            println!("  Latest:  {}", s.latest_path.display());
+            print_launch_command(
+                &s.archive_path,
+                explicit_model.as_deref(),
+                explicit_project_id.as_deref(),
+                explicit_mode.as_deref(),
+            );
         }
         return;
     }
