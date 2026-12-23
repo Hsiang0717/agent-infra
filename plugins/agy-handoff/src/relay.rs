@@ -299,7 +299,7 @@ pub fn normalize_model_id(raw: &str, agy_exe: &str) -> String {
 }
 
 pub fn extract_title_from_handoff(content: &str) -> String {
-    for line in content.lines() {
+    for line in content.trim_start_matches('\u{feff}').lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("# ") {
             let cleaned = rest
@@ -440,6 +440,10 @@ mod tests {
         assert_eq!(
             extract_title_from_handoff("# Fix clipboard UTF-8\nbody"),
             "Fix clipboard UTF-8"
+        );
+        assert_eq!(
+            extract_title_from_handoff("\u{feff}# [Session Handoff] BOM Title\n\nbody"),
+            "BOM Title"
         );
         assert_eq!(extract_title_from_handoff("plain text only"), DEFAULT_TITLE);
     }
